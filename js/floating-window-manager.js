@@ -25,8 +25,9 @@ class FloatingWindowManager {
     // Scan initial
     this.scanAndEnhanceAll();
 
-    // Observer pour toute nouvelle fenêtre injectée dynamiquement
-    const observer = new MutationObserver((mutations) => {
+    // Observer pour toute nouvelle fenêtre injectée dynamiquement (avec garde anti-boucle)
+    this._observer = new MutationObserver((mutations) => {
+      if (this._isScanning) return;
       let shouldScan = false;
       for (const m of mutations) {
         if (m.addedNodes.length > 0) {
@@ -39,8 +40,8 @@ class FloatingWindowManager {
       }
     });
 
-    const target = document.getElementById('main-map-app-container') || document.body;
-    observer.observe(target, { childList: true, subtree: true });
+    this._observerTarget = document.getElementById('main-map-app-container') || document.body;
+    this._observer.observe(this._observerTarget, { childList: true, subtree: true });
 
     // Événements globaux de déplacement et redimensionnement
     window.addEventListener('mousemove', (e) => this.handleGlobalMouseMove(e), { passive: false });
@@ -51,30 +52,39 @@ class FloatingWindowManager {
   }
 
   scanAndEnhanceAll() {
-    const selectors = [
-      '#standalone-gpx-hud',
-      '#hike-preview-panel',
-      '#elevation-profile-container',
-      '#elevation-chart-container',
-      '#gpx-creator-floating-panel',
-      '#gpx-editor-panel',
-      '#gpx-editor-floating-panel',
-      '#map-bearing-panel',
-      '#map-measure-panel',
-      '#cadastre-parcels-panel',
-      '#cadastre-parcel-info-panel',
-      '#gr-floating-banner',
-      '#gr-color-filter-panel',
-      '#map-selection-banner',
-      '#screen-calib-modal > div',
-      '#map-area-export-modal > div',
-      '#map-legend-modal > div',
-      '.movable-floating-window'
-    ];
+    if (this._isScanning) return;
+    this._isScanning = true;
+    if (this._observer) this._observer.disconnect();
+    try {
+      const selectors = [
+        '#standalone-gpx-hud',
+        '#hike-preview-panel',
+        '#elevation-profile-container',
+        '#gpx-creator-floating-panel',
+        '#gpx-editor-panel',
+        '#gpx-editor-floating-panel',
+        '#map-bearing-panel',
+        '#map-measure-panel',
+        '#cadastre-parcels-panel',
+        '#cadastre-parcel-info-panel',
+        '#gr-floating-banner',
+        '#gr-color-filter-panel',
+        '#map-selection-banner',
+        '#screen-calib-modal > div',
+        '#map-area-export-modal > div',
+        '#map-legend-modal > div',
+        '.movable-floating-window'
+      ];
 
-    selectors.forEach(sel => {
-      document.querySelectorAll(sel).forEach(el => this.enhance(el));
-    });
+      selectors.forEach(sel => {
+        document.querySelectorAll(sel).forEach(el => this.enhance(el));
+      });
+    } finally {
+      this._isScanning = false;
+      if (this._observer && this._observerTarget) {
+        this._observer.observe(this._observerTarget, { childList: true, subtree: true });
+      }
+    }
   }
 
   enhance(el) {
@@ -89,7 +99,7 @@ class FloatingWindowManager {
     }
 
     // 1. Bordure supérieure active pour le redimensionnement vertical par le haut
-    let topResize = el.querySelector('.window-top-resize-handle');
+    let topResize = el.querySelector(':scope > .window-top-resize-handle');
     if (!topResize) {
       topResize = document.createElement('div');
       topResize.className = 'window-top-resize-handle';
@@ -100,7 +110,7 @@ class FloatingWindowManager {
     }
 
     // 2. Bordure inférieure active pour le redimensionnement vertical par le bas (Traces & Hauteur)
-    let bottomResize = el.querySelector('.window-bottom-resize-handle');
+    let bottomResize = el.querySelector(':scope > .window-bottom-resize-handle');
     if (!bottomResize) {
       bottomResize = document.createElement('div');
       bottomResize.className = 'window-bottom-resize-handle';
@@ -113,10 +123,10 @@ class FloatingWindowManager {
     // 3. Poignée(s) de redimensionnement en coin
     if (el.id === 'hike-preview-panel') {
       // Sur le profil altimétrique : 4 poignées d'angle façon image (proportionnelles, sans déformation)
-      const oldSingle = el.querySelector('.window-corner-resize-handle');
+      const oldSingle = el.querySelector(':scope > .window-corner-resize-handle');
       if (oldSingle) oldSingle.remove();
       ['nw', 'ne', 'sw', 'se'].forEach((dir) => {
-        if (!el.querySelector(`.window-img-corner-${dir}`)) {
+        if (!el.querySelector(`:scope > .window-img-corner-${dir}`)) {
           const h = document.createElement('div');
           h.className = `window-img-corner-handle window-img-corner-${dir}`;
           h.title = 'Tirer ce coin pour agrandir ou réduire le profil altimétrique sans déformation (double-clic = taille par défaut)';
@@ -131,7 +141,7 @@ class FloatingWindowManager {
         }
       });
     } else {
-      let cornerResize = el.querySelector('.window-corner-resize-handle');
+      let cornerResize = el.querySelector(':scope > .window-corner-resize-handle');
       if (!cornerResize) {
         cornerResize = document.createElement('div');
         cornerResize.className = 'window-corner-resize-handle';
