@@ -1392,12 +1392,50 @@ class GpxCreatorEditor {
     // Sélectionner la trace active
     this.editingTrack = this.mapManager.standaloneHike || this.mapManager.standaloneTracks[0];
     
-    // Backup coordonnées originales
+    // Backup coordonnées originales AVEC altitudes réelles préservées depuis editingTrack.points
+    // (L.polyline ne stocke que [lat, lng], donc pt.alt est undefined et ferait perdre toutes les altitudes !)
     const poly = this.editingTrack.polyline;
     const rawLatLngs = poly.getLatLngs();
-    // Aplatir si multi-segment
     const flatLatLngs = Array.isArray(rawLatLngs[0]) ? rawLatLngs.flat() : rawLatLngs;
-    this.originalCoords = flatLatLngs.map(pt => [pt.lat, pt.lng, pt.alt || 0]);
+    const trackPts = Array.isArray(this.editingTrack.points) ? this.editingTrack.points : [];
+
+    if (trackPts.length > 0 && trackPts.length === flatLatLngs.length) {
+      this.originalCoords = flatLatLngs.map((pt, idx) => {
+        const src = trackPts[idx];
+        const srcEle = src ? (src.ele !== undefined ? src.ele : (Array.isArray(src) ? src[2] : 0)) : 0;
+        const ele = (pt.alt !== undefined && pt.alt !== null && !isNaN(pt.alt) && pt.alt !== 0)
+          ? Number(pt.alt)
+          : (Number(srcEle) || 0);
+        return [pt.lat, pt.lng, ele];
+      });
+    } else if (trackPts.length >= 2 && Math.abs(trackPts.length - flatLatLngs.length) <= 2) {
+      this.originalCoords = trackPts.map(p => [
+        Number(p.lat !== undefined ? p.lat : p[0]),
+        Number(p.lon !== undefined ? p.lon : (p.lng !== undefined ? p.lng : p[1])),
+        Number(p.ele !== undefined ? p.ele : (p[2] || 0))
+      ]);
+    } else {
+      // Fallback : associer l'altitude du point le plus proche de editingTrack.points
+      this.originalCoords = flatLatLngs.map(pt => {
+        let ele = (pt.alt !== undefined && !isNaN(pt.alt)) ? Number(pt.alt) : 0;
+        if ((!ele || ele === 0) && trackPts.length > 0) {
+          let bestD = Infinity;
+          let bestEle = 0;
+          for (let k = 0; k < trackPts.length; k++) {
+            const tp = trackPts[k];
+            const tLat = tp.lat !== undefined ? tp.lat : tp[0];
+            const tLon = tp.lon !== undefined ? tp.lon : (tp.lng !== undefined ? tp.lng : tp[1]);
+            const dSq = (tLat - pt.lat) ** 2 + (tLon - pt.lng) ** 2;
+            if (dSq < bestD) {
+              bestD = dSq;
+              bestEle = Number(tp.ele !== undefined ? tp.ele : (tp[2] || 0));
+            }
+          }
+          if (bestD < 1e-6) ele = bestEle;
+        }
+        return [pt.lat, pt.lng, ele];
+      });
+    }
     this.currentEditCoords = JSON.parse(JSON.stringify(this.originalCoords));
 
     // Sauvegarder l'état au démarrage du mode édition
@@ -1454,8 +1492,22 @@ class GpxCreatorEditor {
     this.clearGapDashedLine();
     this.clearEditWaypointMarkers();
 
-    // Re-synchroniser les waypoints sur le layer standalone pour affichage immédiat
+    // Re-synchroniser les points + waypoints sur le layer standalone pour préserver altitudes & profil
     if (this.editingTrack) {
+      if (this.currentEditCoords && this.currentEditCoords.length >= 2) {
+        let cumDist = 0;
+        this.editingTrack.points = this.currentEditCoords.map((c, idx) => {
+          if (idx > 0) {
+            cumDist += this.haversineDistance(this.currentEditCoords[idx - 1][0], this.currentEditCoords[idx - 1][1], c[0], c[1]) / 1000;
+          }
+          return {
+            lat: Number(c[0]),
+            lon: Number(c[1]),
+            ele: Number(c[2] || 0),
+            dist: Math.round(cumDist * 1000) / 1000
+          };
+        });
+      }
       this.editingTrack.waypoints = this.editWaypoints;
       if (this.editingTrack.layer && this.editingTrack.waypointMarkers) {
         this.editingTrack.waypointMarkers.forEach(m => {
@@ -2001,6 +2053,9 @@ class GpxCreatorEditor {
         let bridgeCoords = null;
         try {
           bridgeCoords = await this.querySingleLeg(p1, p2);
+          if (bridgeCoords && bridgeCoords.length > 0) {
+            bridgeCoords = await this.enrichElevations(bridgeCoords);
+          }
         } catch (err) {
           console.warn("Échec auto-routage raccordement direct :", err);
         } finally {
@@ -2093,6 +2148,9 @@ class GpxCreatorEditor {
       let bridgeCoords = null;
       if (this.editAutoRoute) {
         bridgeCoords = await this.querySingleLeg(p1, p2);
+        if (bridgeCoords && bridgeCoords.length > 0) {
+          bridgeCoords = await this.enrichElevations(bridgeCoords);
+        }
       }
       if (!bridgeCoords || bridgeCoords.length === 0) {
         bridgeCoords = [
@@ -2131,7 +2189,20 @@ class GpxCreatorEditor {
     const stats = this.computeTrackStats(this.currentEditCoords);
     if (this.editingTrack) {
       this.editingTrack.distance = stats.distanceKm.toFixed(1);
+      this.editingTrack.distanceKm = Math.round(stats.distanceKm * 10) / 10;
       this.editingTrack.elevationGain = stats.elevationGain;
+      let cumDist = 0;
+      this.editingTrack.points = this.currentEditCoords.map((c, idx) => {
+        if (idx > 0) {
+          cumDist += this.haversineDistance(this.currentEditCoords[idx - 1][0], this.currentEditCoords[idx - 1][1], c[0], c[1]) / 1000;
+        }
+        return {
+          lat: Number(c[0]),
+          lon: Number(c[1]),
+          ele: Number(c[2] || 0),
+          dist: Math.round(cumDist * 1000) / 1000
+        };
+      });
     }
     const dEl = document.getElementById('gpx-edit-dist');
     if (dEl) dEl.innerText = `${stats.distanceKm.toFixed(2)} km`;
@@ -2536,6 +2607,15 @@ class GpxCreatorEditor {
 
   async exportEditedGpx() {
     if (!this.editingTrack || !this.currentEditCoords || this.currentEditCoords.length < 2) return;
+
+    // Sécurité altimétrique : si la trace (ou des points raccordés) n'a pas d'altitudes (> 1 m), enrichir via IGN RGE ALTI
+    const hasEle = this.currentEditCoords.some(c => Math.abs(c[2] || 0) > 1);
+    if (!hasEle) {
+      this.showUndoFeedback("🏔️ Récupération des altitudes IGN RGE ALTI avant export…");
+      this.currentEditCoords = await this.enrichElevations(this.currentEditCoords);
+      this.updateEditedTrackDisplay();
+    }
+
     const defaultName = await this.buildProposedGpxName(this.currentEditCoords);
 
     // Boîte de dialogue pour valider ou personnaliser le nom avant l'export

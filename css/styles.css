@@ -1535,6 +1535,77 @@ path.bearing-preview-line {
   background: linear-gradient(135deg, transparent 50%, #38bdf8 50%);
 }
 
+/* Poignées d'angle façon image (4 coins) sur le panneau de profil altimétrique (#hike-preview-panel) */
+#hike-preview-panel .window-bottom-resize-handle,
+#hike-preview-panel .window-top-resize-handle {
+  pointer-events: none;
+  opacity: 0;
+}
+
+.window-img-corner-handle {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  z-index: 65;
+  touch-action: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0.72;
+  transition: opacity 0.15s ease, transform 0.15s ease;
+}
+
+.window-img-corner-handle::after {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: #ffffff;
+  border: 2px solid #059669;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+  transition: all 0.15s ease;
+}
+
+#hike-preview-panel:hover .window-img-corner-handle,
+.window-img-corner-handle:hover,
+.window-img-corner-handle.is-resizing {
+  opacity: 1;
+}
+
+.window-img-corner-handle:hover::after,
+.window-img-corner-handle.is-resizing::after {
+  width: 12px;
+  height: 12px;
+  background: #10b981;
+  border-color: #ffffff;
+  transform: scale(1.1);
+}
+
+.window-img-corner-nw {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize !important;
+}
+.window-img-corner-ne {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize !important;
+}
+.window-img-corner-sw {
+  bottom: -5px;
+  left: -5px;
+  cursor: nesw-resize !important;
+}
+.window-img-corner-se {
+  bottom: -5px;
+  right: -5px;
+  cursor: nwse-resize !important;
+}
+
+.movable-floating-window.is-minimized .window-img-corner-handle {
+  display: none !important;
+}
+
 /* Conteneur des traces GPX auto-adaptatif avec défilement fluide */
 .gpx-tracks-container {
   scrollbar-width: thin;

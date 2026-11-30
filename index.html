@@ -92,7 +92,7 @@
 
   <!-- Custom CSS -->
 
-  <link rel="stylesheet" href="css/styles.css?v=257">
+  <link rel="stylesheet" href="css/styles.css?v=262">
 
 </head>
 
@@ -362,7 +362,7 @@
         </div>
 
         <span class="text-white font-bold">Map &amp; Rando</span>
-        <span class="text-emerald-400 font-extrabold text-[11px] bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 tracking-wide">α3.13 (30/11/2026)</span>
+        <span class="text-emerald-400 font-extrabold text-[11px] bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 tracking-wide">α3.14 (30/11/2026)</span>
         &bull; <button type="button" class="btn-open-jldapps-modal text-slate-400 hover:text-emerald-300 transition underline underline-offset-2 cursor-pointer p-0 bg-transparent border-0 inline" title="Découvrir les autres applications de JLDApps (WaterMetrics, FuelCoPilot)"><img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.15em] h-[1.15em] rounded-[4px] align-[-0.18em] mr-1 shadow-xs select-none" />JLDApps 2026</button> &bull; Sanary-sur-Mer (Var 83)
       </div>
     </footer>
@@ -1969,10 +1969,10 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
         <div>
           <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider mb-1">
-            <span>GUIDE COMPLET UTILISATEUR &bull; VERSION α3.13 (30/11/2026) &bull; <img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.2em] h-[1.2em] rounded-[3px] align-[-0.18em] mr-1 select-none" />JLDAPPS 2026</span>
+            <span>GUIDE COMPLET UTILISATEUR &bull; VERSION α3.14 (30/11/2026) &bull; <img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.2em] h-[1.2em] rounded-[3px] align-[-0.18em] mr-1 select-none" />JLDAPPS 2026</span>
           </div>
           <h3 class="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
-            <span>📖</span> <span>Mode d'emploi détaillé de Map &amp; Rando <span class="text-xs sm:text-sm font-extrabold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-500/40">α3.13 (30/11/2026)</span></span>
+            <span>📖</span> <span>Mode d'emploi détaillé de Map &amp; Rando <span class="text-xs sm:text-sm font-extrabold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-500/40">α3.14 (30/11/2026)</span></span>
           </h3>
         </div>
         <div class="flex items-center gap-2 self-end sm:self-auto">
@@ -3033,7 +3033,7 @@
               </svg>
             </button>
           </div>
-          Map &amp; Rando <strong class="text-emerald-400 font-bold">α3.13 (30/11/2026)</strong> by <strong><img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.15em] h-[1.15em] rounded-[4px] align-[-0.18em] mr-1 shadow-xs select-none" />JLDApps 2026</strong> &bull; La cartographie au service de vos pas
+          Map &amp; Rando <strong class="text-emerald-400 font-bold">α3.14 (30/11/2026)</strong> by <strong><img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.15em] h-[1.15em] rounded-[4px] align-[-0.18em] mr-1 shadow-xs select-none" />JLDApps 2026</strong> &bull; La cartographie au service de vos pas
         </span>
         <button type="button" onclick="document.getElementById('modal-mode-emploi').classList.add('hidden')" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs transition cursor-pointer shadow-lg">
           Fermer le Mode d'emploi
@@ -4399,13 +4399,13 @@
 
           <!-- FLOATING / BOTTOM PREVIEW PANEL (Hover or Select) -->
 
-          <div id="hike-preview-panel" class="hidden absolute bottom-11 sm:bottom-12 left-2 sm:left-3 right-3 sm:right-auto sm:max-w-md bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-2xl p-3.5 z-20 space-y-2 select-text">
+          <div id="hike-preview-panel" class="hidden absolute bottom-14 left-2 sm:left-3 right-3 sm:right-auto sm:w-[440px] max-w-[calc(100vw-24px)] bg-white/95 backdrop-blur-md border border-slate-200/90 rounded-2xl shadow-2xl p-3.5 z-20 flex flex-col gap-2 select-text">
 
             
 
             <!-- Drag Handle Bar -->
 
-            <div id="preview-drag-handle" class="w-full flex items-center justify-between -mt-1 pb-1 cursor-grab active:cursor-grabbing select-none text-slate-400 hover:text-slate-600 transition" title="Maintenir et glisser pour déplacer cette fenêtre sur la carte">
+            <div id="preview-drag-handle" class="flex-shrink-0 w-full flex items-center justify-between -mt-1 pb-1 cursor-grab active:cursor-grabbing select-none text-slate-400 hover:text-slate-600 transition" title="Maintenir et glisser pour déplacer cette fenêtre sur la carte (tirer un coin pour agrandir sans déformation)">
 
               <span class="text-[10px] font-semibold text-slate-400 flex items-center gap-1">
 
@@ -4415,7 +4415,7 @@
 
               <span class="w-12 h-1 bg-slate-300 rounded-full hover:bg-slate-400 transition"></span>
 
-              <button id="btn-reset-preview-pos" class="hidden text-[10px] text-slate-400 hover:text-emerald-600 font-semibold transition flex items-center gap-0.5" title="Replacer en bas à gauche">
+              <button id="btn-reset-preview-pos" class="hidden text-[10px] text-slate-400 hover:text-emerald-600 font-semibold transition flex items-center gap-0.5" title="Replacer et réinitialiser la taille par défaut">
 
                 <span>↺</span> Réinitialiser
 
@@ -4425,7 +4425,7 @@
 
 
 
-            <div class="flex items-start justify-between gap-2">
+            <div class="flex-shrink-0 flex items-start justify-between gap-2">
 
               <div class="flex-1 min-w-0">
 
@@ -4449,11 +4449,11 @@
 
             </div>
 
-            <!-- Body Content (Réductible) -->
-            <div id="preview-body-content" class="space-y-2">
+            <!-- Body Content (Réductible & extensible sans déformation) -->
+            <div id="preview-body-content" class="flex-1 min-h-0 flex flex-col gap-2">
 
             <!-- Metrics Pills -->
-            <div class="grid grid-cols-5 gap-1.5 text-center text-xs">
+            <div class="flex-shrink-0 grid grid-cols-5 gap-1.5 text-center text-xs">
               <div class="bg-slate-100/90 p-1.5 rounded-lg">
                 <span class="text-[10px] text-slate-400 block font-medium">Distance</span>
                 <span id="preview-dist" class="font-bold text-slate-800"></span>
@@ -4477,8 +4477,8 @@
             </div>
 
             <!-- Elevation Profile Canvas -->
-            <div class="border-t border-slate-100 pt-2">
-              <div class="flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500 mb-1">
+            <div class="border-t border-slate-100 pt-2 flex-1 min-h-0 flex flex-col">
+              <div class="flex-shrink-0 flex items-center justify-between gap-1 text-[11px] font-semibold text-slate-500 mb-1">
                 <span class="truncate">Profil altimétrique</span>
                 <div class="flex items-center gap-1 flex-shrink-0">
                   <span id="preview-dmoins" class="text-rose-500 mr-0.5"></span>
@@ -4494,8 +4494,8 @@
                 </div>
               </div>
               <!-- Panneau paramétrable des couleurs et motifs par % de pente -->
-              <div id="elevation-slope-settings-panel" class="hidden mb-1.5 p-2 rounded-lg bg-slate-900 text-white border border-slate-700 text-[10px] space-y-1.5 shadow-lg"></div>
-              <div id="elevation-chart-container" class="w-full h-28 bg-slate-50 rounded-lg border border-slate-200 overflow-hidden relative"></div>
+              <div id="elevation-slope-settings-panel" class="flex-shrink-0 hidden mb-1.5 p-2 rounded-lg bg-slate-900 text-white border border-slate-700 text-[10px] space-y-1.5 shadow-lg"></div>
+              <div id="elevation-chart-container" class="w-full flex-1 min-h-[112px] bg-slate-50 rounded-lg border border-slate-200 overflow-hidden relative"></div>
             </div>
 
             </div>
@@ -8874,11 +8874,11 @@ CREATE POLICY "Public Read/Write" ON randonnees_sanaryens FOR ALL USING (true) W
 
   <script src="js/pdf-exporter.js?v=226"></script>
   <script src="js/gr-manager.js?v=241"></script>
-  <script src="js/gpx-creator-editor.js?v=259"></script>
-  <script src="js/ffr-roadmap-manager.js?v=226"></script>
-  <script src="js/floating-window-manager.js?v=225"></script>
+  <script src="js/gpx-creator-editor.js?v=262"></script>
+  <script src="js/ffr-roadmap-manager.js?v=262"></script>
+  <script src="js/floating-window-manager.js?v=262"></script>
 
-  <script src="js/versions-changelog.js?v=261"></script>
+  <script src="js/versions-changelog.js?v=262"></script>
 <script src="js/portal-router.js?v=257"></script>
     <script src="js/app.js?v=235"></script>
 

@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.13';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.14';
   window.MAPRANDO_CURRENT_DATE = '30/11/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.14',
+      date: '30/11/2026',
+      builds: 'v262',
+      title: 'Altitudes préservées après plan de marche FFR / édition GPX & agrandissement par les 4 coins du profil alti',
+      details: 'Correction majeure dans Modifier une trace GPX : lecture des altitudes réelles depuis les points de la trace (au lieu de 0 m) lors de l\'ajout de waypoints, après un plan de marche FFR ou un raccordement par sentiers, avec sécurité IGN RGE ALTI avant export. Agrandissement proportionnel sans déformation du profil altimétrique en tirant sur l\'un des 4 coins (comme sur une image, double-clic = taille par défaut).'
+    },
     {
       version: 'α3.13',
       date: '30/11/2026',

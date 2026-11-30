@@ -110,15 +110,36 @@ class FloatingWindowManager {
       el.appendChild(bottomResize);
     }
 
-    // 3. Poignée de redimensionnement en coin inférieur droit
-    let cornerResize = el.querySelector('.window-corner-resize-handle');
-    if (!cornerResize) {
-      cornerResize = document.createElement('div');
-      cornerResize.className = 'window-corner-resize-handle';
-      cornerResize.title = 'Tirer pour redimensionner la fenêtre';
-      cornerResize.addEventListener('mousedown', (e) => this.startCornerResize(e, el));
-      cornerResize.addEventListener('touchstart', (e) => this.startCornerResize(e, el), { passive: false });
-      el.appendChild(cornerResize);
+    // 3. Poignée(s) de redimensionnement en coin
+    if (el.id === 'hike-preview-panel') {
+      // Sur le profil altimétrique : 4 poignées d'angle façon image (proportionnelles, sans déformation)
+      const oldSingle = el.querySelector('.window-corner-resize-handle');
+      if (oldSingle) oldSingle.remove();
+      ['nw', 'ne', 'sw', 'se'].forEach((dir) => {
+        if (!el.querySelector(`.window-img-corner-${dir}`)) {
+          const h = document.createElement('div');
+          h.className = `window-img-corner-handle window-img-corner-${dir}`;
+          h.title = 'Tirer ce coin pour agrandir ou réduire le profil altimétrique sans déformation (double-clic = taille par défaut)';
+          h.addEventListener('mousedown', (e) => this.startProportionalCornerResize(e, el, dir));
+          h.addEventListener('touchstart', (e) => this.startProportionalCornerResize(e, el, dir), { passive: false });
+          h.addEventListener('dblclick', (e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            this.resetPreviewPanelSize(el);
+          });
+          el.appendChild(h);
+        }
+      });
+    } else {
+      let cornerResize = el.querySelector('.window-corner-resize-handle');
+      if (!cornerResize) {
+        cornerResize = document.createElement('div');
+        cornerResize.className = 'window-corner-resize-handle';
+        cornerResize.title = 'Tirer pour redimensionner la fenêtre';
+        cornerResize.addEventListener('mousedown', (e) => this.startCornerResize(e, el));
+        cornerResize.addEventListener('touchstart', (e) => this.startCornerResize(e, el), { passive: false });
+        el.appendChild(cornerResize);
+      }
     }
 
     // 4. Identifier ou équiper la barre de titre pour le déplacement
@@ -158,8 +179,8 @@ class FloatingWindowManager {
   }
 
   handlePanelMouseDown(e, el) {
-    // Ignorer clics sur boutons, inputs, liens, cases à cocher, pastilles de couleur, fermetures
-    const ignored = e.target.closest('button, input, select, a, [type="button"], .hud-win-btn, .custom-edit-handle, .window-corner-resize-handle, .window-bottom-resize-handle, .window-top-resize-handle');
+    // Ignorer clics sur boutons, inputs, liens, cases à cocher, pastilles de couleur, fermetures, poignées d'angle
+    const ignored = e.target.closest('button, input, select, a, [type="button"], .hud-win-btn, .custom-edit-handle, .window-corner-resize-handle, .window-img-corner-handle, .window-bottom-resize-handle, .window-top-resize-handle');
     if (ignored) return;
 
     const panelRect = el.getBoundingClientRect();
@@ -375,6 +396,93 @@ class FloatingWindowManager {
     e.stopPropagation();
   }
 
+  // --- REDIMENSIONNEMENT PROPORTIONNEL PAR LES 4 COINS (COMME UNE IMAGE) ---
+  startProportionalCornerResize(e, el, dir) {
+    if (el.classList.contains('is-minimized')) return;
+    const clientX = e.type.startsWith('touch') ? e.touches[0].clientX : e.clientX;
+    const clientY = e.type.startsWith('touch') ? e.touches[0].clientY : e.clientY;
+    const offsetParent = el.offsetParent || document.body;
+    const parentRect = offsetParent.getBoundingClientRect();
+    const panelRect = el.getBoundingClientRect();
+
+    const initialLeft = panelRect.left - parentRect.left;
+    const initialTop = panelRect.top - parentRect.top;
+    const initialWidth = panelRect.width;
+    const initialHeight = panelRect.height;
+
+    if (!el.dataset.baseAspectRatio && initialHeight > 0) {
+      el.dataset.baseAspectRatio = String(initialWidth / initialHeight);
+    }
+    const aspectRatio = parseFloat(el.dataset.baseAspectRatio) || (initialWidth / Math.max(1, initialHeight));
+
+    el.classList.remove('right-3', 'sm:right-auto', 'bottom-11', 'sm:bottom-12', 'bottom-14', 'sm:max-w-md', 'transition-all', 'transition', 'duration-200', 'duration-300');
+    el.style.setProperty('transition', 'none', 'important');
+    el.style.setProperty('transform', 'none', 'important');
+    el.style.setProperty('max-width', 'none', 'important');
+    el.style.setProperty('bottom', 'auto', 'important');
+    el.style.setProperty('right', 'auto', 'important');
+    el.style.setProperty('left', `${initialLeft}px`, 'important');
+    el.style.setProperty('top', `${initialTop}px`, 'important');
+    el.style.setProperty('width', `${initialWidth}px`, 'important');
+    el.style.setProperty('height', `${initialHeight}px`, 'important');
+
+    el.dataset.userResized = 'true';
+    el.dataset.userMoved = 'true';
+    el.dataset.userLeft = String(initialLeft);
+    el.dataset.userTop = String(initialTop);
+
+    const resetBtn = document.getElementById('btn-reset-preview-pos');
+    if (resetBtn) resetBtn.classList.remove('hidden');
+
+    const handle = el.querySelector(`.window-img-corner-${dir}`);
+    if (handle) handle.classList.add('is-resizing');
+    el.classList.add('window-is-moving');
+
+    document.body.style.userSelect = 'none';
+    document.body.style.cursor = (dir === 'nw' || dir === 'se') ? 'nwse-resize' : 'nesw-resize';
+
+    this.activeResize = {
+      type: 'proportional-corner',
+      dir,
+      el,
+      handle,
+      startX: clientX,
+      startY: clientY,
+      parentLeft: parentRect.left,
+      parentTop: parentRect.top,
+      parentWidth: parentRect.width || window.innerWidth,
+      parentHeight: parentRect.height || window.innerHeight,
+      initialLeft,
+      initialTop,
+      initialRight: initialLeft + initialWidth,
+      initialBottom: initialTop + initialHeight,
+      initialWidth,
+      initialHeight,
+      aspectRatio,
+      minWidth: 340,
+      targetWidth: initialWidth,
+      targetHeight: initialHeight
+    };
+
+    e.preventDefault();
+    e.stopPropagation();
+  }
+
+  resetPreviewPanelSize(el) {
+    if (!el) return;
+    delete el.dataset.userResized;
+    delete el.dataset.baseAspectRatio;
+    el.style.removeProperty('width');
+    el.style.removeProperty('height');
+    el.style.removeProperty('max-width');
+    if (window.ElevationProfileInstance) {
+      setTimeout(() => window.ElevationProfileInstance.resizeAndDraw(), 20);
+    }
+    if (typeof window.App?.showToast === 'function') {
+      window.App.showToast('📏 Profil altimétrique réinitialisé à sa taille par défaut', 'info');
+    }
+  }
+
   handleGlobalMouseMove(e) {
     if (!this.activeDrag && !this.activeResize) return;
 
@@ -446,6 +554,49 @@ class FloatingWindowManager {
         r.targetHeight = Math.max(r.minHeight, r.initialHeight + dy);
         r.el.style.setProperty('width', `${r.targetWidth}px`, 'important');
         r.el.style.setProperty('height', `${r.targetHeight}px`, 'important');
+      } else if (r.type === 'proportional-corner') {
+        const dx = clientX - r.startX;
+        const dy = clientY - r.startY;
+        const dir = r.dir;
+
+        // Sens d'étirement par rapport au coin opposé fixe
+        const signX = (dir === 'ne' || dir === 'se') ? 1 : -1;
+        const signY = (dir === 'sw' || dir === 'se') ? 1 : -1;
+
+        const widthFromX = r.initialWidth + signX * dx;
+        const widthFromY = (r.initialHeight + signY * dy) * r.aspectRatio;
+        let nextWidth = (Math.abs(dx) >= Math.abs(dy * r.aspectRatio)) ? widthFromX : widthFromY;
+
+        // Limites dans la zone utile de la carte (sans déformation)
+        const margin = 8;
+        const headerBottom = this.getHeaderBottom();
+        const minTopRel = Math.max(margin, Math.round(headerBottom) + margin - r.parentTop);
+        const maxBottomRel = Math.min(r.parentHeight - margin, window.innerHeight - r.parentTop - margin);
+
+        const maxWByX = (signX > 0)
+          ? Math.max(r.minWidth, Math.min(r.parentWidth - margin, window.innerWidth - r.parentLeft - margin) - r.initialLeft)
+          : Math.max(r.minWidth, r.initialRight - Math.max(margin, margin - r.parentLeft));
+        const maxHByY = (signY > 0)
+          ? Math.max(120, maxBottomRel - r.initialTop)
+          : Math.max(120, r.initialBottom - minTopRel);
+        const maxWByY = maxHByY * r.aspectRatio;
+
+        const hardMaxW = Math.max(r.minWidth, Math.min(maxWByX, maxWByY, window.innerWidth - 24));
+        nextWidth = Math.max(r.minWidth, Math.min(hardMaxW, nextWidth));
+        const nextHeight = nextWidth / r.aspectRatio;
+
+        const nextLeft = (signX > 0) ? r.initialLeft : (r.initialRight - nextWidth);
+        const nextTop = (signY > 0) ? r.initialTop : (r.initialBottom - nextHeight);
+
+        r.targetWidth = nextWidth;
+        r.targetHeight = nextHeight;
+
+        r.el.style.setProperty('left', `${Math.round(nextLeft)}px`, 'important');
+        r.el.style.setProperty('top', `${Math.round(nextTop)}px`, 'important');
+        r.el.style.setProperty('width', `${Math.round(nextWidth)}px`, 'important');
+        r.el.style.setProperty('height', `${Math.round(nextHeight)}px`, 'important');
+        r.el.dataset.userLeft = String(Math.round(nextLeft));
+        r.el.dataset.userTop = String(Math.round(nextTop));
       }
 
       if (r.el.id === 'hike-preview-panel' && window.ElevationProfileInstance) {

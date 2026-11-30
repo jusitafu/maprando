@@ -1531,7 +1531,7 @@ class FfrRoadmapManager {
     this.points.forEach((p, idx) => {
       const labelNum = idx === 0 ? 'D' : (idx === this.points.length - 1 ? 'A' : p.num);
       gpx += `  <wpt lat="${Number(p.lat).toFixed(6)}" lon="${Number(p.lon).toFixed(6)}">\n`;
-      if (p.altitude) gpx += `    <ele>${p.altitude}</ele>\n`;
+      if (p.altitude !== undefined && p.altitude !== null && !isNaN(p.altitude)) gpx += `    <ele>${p.altitude}</ele>\n`;
       gpx += `    <name>${this.escapeXml(p.designation || ('Point ' + labelNum))}</name>\n`;
       const extraInfo = p.info ? ` • ${this.escapeXml(p.info)}` : '';
       gpx += `    <desc>Jalon ${labelNum} • Arrivée estimée: ${p.heureArrivee}${p.pause > 0 ? ' (Pause ' + p.pause + ' mn)' : ''} • Dist: ${p.cumulDist} km${extraInfo}</desc>\n`;
