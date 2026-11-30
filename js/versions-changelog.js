@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.11';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.12';
   window.MAPRANDO_CURRENT_DATE = '30/11/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.12',
+      date: '30/11/2026',
+      builds: 'v260',
+      title: 'Lissage adaptatif des couleurs et motifs de pente sur les profils altimétriques',
+      details: 'Remplacement de la fenêtre fixe de 60 m par un lissage proportionnel à la longueur de la randonnée (~2,5 % du tracé, borné entre 150 m et 400 m) sur les 2 systèmes de carte (Cartes & Outils et Randonner), ainsi que sur les fiches topo PDF et impressions A4/A3.'
+    },
     {
       version: 'α3.11',
       date: '30/11/2026',

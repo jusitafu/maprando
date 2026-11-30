@@ -124,7 +124,10 @@ class ElevationProfile {
     const n = points.length;
     const slopes = new Array(n).fill(0);
     if (n < 2) return slopes;
-    const windowKm = 0.06; // lissage sur ~60 m pour éviter le bruit GPS
+    // Fenêtre de lissage adaptative (~2,5 % du parcours, bornée entre 150 m et 400 m)
+    // Évite le découpage couleur/motif trop haché tout en restant fidèle aux vraies pentes
+    const totalDistKm = Math.max(0, Number(points[n - 1].dist || 0) - Number(points[0].dist || 0));
+    const windowKm = Math.max(0.15, Math.min(0.40, totalDistKm * 0.025));
     for (let i = 0; i < n; i++) {
       let i1 = i, i2 = i;
       const d0 = Number(points[i].dist || 0);
