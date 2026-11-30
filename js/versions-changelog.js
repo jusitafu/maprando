@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.10';
-  window.MAPRANDO_CURRENT_DATE = '28/11/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.11';
+  window.MAPRANDO_CURRENT_DATE = '30/11/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.11',
+      date: '30/11/2026',
+      builds: 'v259',
+      title: 'Dénivelé haute précision en création GPX (IGN RGE ALTI tous les ~25 m)',
+      details: 'Densification automatique des segments droits (> 35 m) tous les ~30 m, échantillonnage altimétrique haute résolution par distance réelle tous les ~25 m (jusqu\'à 600 relevés IGN RGE ALTI par lots parallèles au lieu de 60 points fixes), interpolation pondérée par la distance et calcul du D+ avec lissage léger + seuil d\'hystérésis 2 m cohérent avec le lecteur GPX.'
+    },
     {
       version: 'α3.10',
       date: '28/11/2026',

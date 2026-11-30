@@ -2684,78 +2684,148 @@ class GpxCreatorEditor {
     return null;
   }
 
+  densifyRoute(coords, maxSegMeters = 35, targetStepMeters = 30) {
+    if (!coords || coords.length < 2) return coords;
+    const out = [coords[0]];
+    for (let i = 1; i < coords.length; i++) {
+      const p1 = coords[i - 1];
+      const p2 = coords[i];
+      const d = this.haversineDistance(p1[0], p1[1], p2[0], p2[1]);
+      if (d > maxSegMeters) {
+        const steps = Math.ceil(d / targetStepMeters);
+        for (let s = 1; s < steps; s++) {
+          const r = s / steps;
+          out.push([
+            p1[0] + (p2[0] - p1[0]) * r,
+            p1[1] + (p2[1] - p1[1]) * r,
+            0
+          ]);
+        }
+      }
+      out.push(p2);
+    }
+    return out;
+  }
+
   async enrichElevations(coords) {
     if (!coords || coords.length < 2) return coords;
     // Vérifier si des altitudes réelles sont déjà présentes
     const hasEle = coords.some(c => (c[2] || 0) > 1);
     if (hasEle) return coords;
 
+    // 1. Densifier les longs segments (> 35 m) tous les ~30 m pour ne rater aucune bosse/creux en ligne droite
+    const denseCoords = this.densifyRoute(coords, 35, 30);
+
     try {
-      // Échantillonner jusqu'à 60 points répartis uniformément
-      const maxSamples = 60;
-      const sampleStep = Math.max(1, Math.floor((coords.length - 1) / (maxSamples - 1)));
-      const sampleIndices = [];
-      for (let i = 0; i < coords.length; i += sampleStep) sampleIndices.push(i);
-      if (sampleIndices[sampleIndices.length - 1] !== coords.length - 1) {
-        sampleIndices.push(coords.length - 1);
+      // 2. Calculer la distance cumulée de chaque point
+      const cumDist = [0];
+      for (let i = 1; i < denseCoords.length; i++) {
+        const d = this.haversineDistance(
+          denseCoords[i - 1][0], denseCoords[i - 1][1],
+          denseCoords[i][0], denseCoords[i][1]
+        );
+        cumDist.push(cumDist[i - 1] + d);
+      }
+      const totalDist = cumDist[cumDist.length - 1] || 0;
+
+      // 3. Échantillonnage haute précision par distance réelle : 1 relevé tous les ~25 m (plafonné à 600 relevés max)
+      const MAX_TOTAL_SAMPLES = 600;
+      const stepMeters = Math.max(25, Math.ceil(totalDist / MAX_TOTAL_SAMPLES));
+      const sampleIndices = [0];
+      let lastSampledDist = 0;
+      for (let i = 1; i < denseCoords.length - 1; i++) {
+        if (cumDist[i] - lastSampledDist >= stepMeters) {
+          sampleIndices.push(i);
+          lastSampledDist = cumDist[i];
+        }
+      }
+      if (sampleIndices[sampleIndices.length - 1] !== denseCoords.length - 1) {
+        sampleIndices.push(denseCoords.length - 1);
       }
 
-      let fetchedEles = null;
+      // Découper en lots de 80 points pour requêtes parallèles ultra-rapides vers IGN RGE ALTI
+      const CHUNK_SIZE = 80;
+      const chunks = [];
+      for (let c = 0; c < sampleIndices.length; c += CHUNK_SIZE) {
+        chunks.push(sampleIndices.slice(c, c + CHUNK_SIZE));
+      }
 
-      // 1) API officielle IGN Géoplateforme RGE ALTI (point à point exact via elevation.json)
-      try {
-        const lons = sampleIndices.map(i => Number(coords[i][1]).toFixed(5)).join('|');
-        const lats = sampleIndices.map(i => Number(coords[i][0]).toFixed(5)).join('|');
-        const ignUrl = `https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?lon=${lons}&lat=${lats}&resource=ign_rge_alti_wld&zonly=true`;
-        const resp = await fetch(ignUrl, { headers: { 'Accept': 'application/json' } });
-        if (resp.ok) {
-          const data = await resp.json();
-          const eles = data.elevations || [];
-          if (eles.length === sampleIndices.length && eles.some(z => typeof z === 'number' && z > -500 && z !== -99999)) {
-            fetchedEles = eles.map(z => (typeof z === 'number' && z > -500 && z !== -99999) ? Math.round(z * 10) / 10 : null);
-          }
-        }
-      } catch (e) {}
-
-      // 2) Fallback mondial Open-Meteo Elevation API si hors France ou indisponibilité IGN
-      if (!fetchedEles) {
+      const fetchIgnChunk = async (idxChunk) => {
         try {
-          const latsC = sampleIndices.map(i => Number(coords[i][0]).toFixed(5)).join(',');
-          const lonsC = sampleIndices.map(i => Number(coords[i][1]).toFixed(5)).join(',');
+          const lons = idxChunk.map(i => Number(denseCoords[i][1]).toFixed(5)).join('|');
+          const lats = idxChunk.map(i => Number(denseCoords[i][0]).toFixed(5)).join('|');
+          const ignUrl = `https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?lon=${lons}&lat=${lats}&resource=ign_rge_alti_wld&zonly=true`;
+          const resp = await fetch(ignUrl, { headers: { 'Accept': 'application/json' } });
+          if (resp.ok) {
+            const data = await resp.json();
+            const eles = data.elevations || [];
+            if (eles.length === idxChunk.length && eles.some(z => typeof z === 'number' && z > -500 && z !== -99999)) {
+              return eles.map(z => (typeof z === 'number' && z > -500 && z !== -99999) ? Math.round(z * 10) / 10 : null);
+            }
+          }
+        } catch (e) {}
+        return null;
+      };
+
+      const fetchOpenMeteoChunk = async (idxChunk) => {
+        try {
+          const latsC = idxChunk.map(i => Number(denseCoords[i][0]).toFixed(5)).join(',');
+          const lonsC = idxChunk.map(i => Number(denseCoords[i][1]).toFixed(5)).join(',');
           const omUrl = `https://api.open-meteo.com/v1/elevation?latitude=${latsC}&longitude=${lonsC}`;
           const resp = await fetch(omUrl);
           if (resp.ok) {
             const data = await resp.json();
-            if (Array.isArray(data.elevation) && data.elevation.length === sampleIndices.length) {
-              fetchedEles = data.elevation.map(z => (typeof z === 'number' && !isNaN(z)) ? Math.round(z * 10) / 10 : null);
+            if (Array.isArray(data.elevation) && data.elevation.length === idxChunk.length) {
+              return data.elevation.map(z => (typeof z === 'number' && !isNaN(z)) ? Math.round(z * 10) / 10 : null);
             }
           }
         } catch (e) {}
+        return null;
+      };
+
+      // Exécuter les lots par vagues de 4 en parallèle (rapide & respectueux du serveur IGN)
+      const fetchedEles = new Array(sampleIndices.length).fill(null);
+      const CONCURRENCY = 4;
+      for (let start = 0; start < chunks.length; start += CONCURRENCY) {
+        const batch = chunks.slice(start, start + CONCURRENCY);
+        const results = await Promise.all(batch.map(async (chunk) => {
+          let res = await fetchIgnChunk(chunk);
+          if (!res) res = await fetchOpenMeteoChunk(chunk);
+          return res;
+        }));
+        results.forEach((res, bIdx) => {
+          if (!res) return;
+          const baseOffset = (start + bIdx) * CHUNK_SIZE;
+          for (let k = 0; k < res.length; k++) {
+            fetchedEles[baseOffset + k] = res[k];
+          }
+        });
       }
 
-      if (fetchedEles) {
+      if (fetchedEles.some(z => z !== null)) {
         // Combler d'éventuels trous null par le voisin valide
         let lastValid = fetchedEles.find(z => z !== null) || 0;
         for (let k = 0; k < sampleIndices.length; k++) {
           if (fetchedEles[k] !== null) lastValid = fetchedEles[k];
-          coords[sampleIndices[k]][2] = lastValid;
+          denseCoords[sampleIndices[k]][2] = lastValid;
         }
-        // Interpolation linéaire sur tous les points intermédiaires
+        // Interpolation linéaire pondérée par la distance réelle entre points échantillonnés
         for (let k = 0; k < sampleIndices.length - 1; k++) {
           const i1 = sampleIndices[k];
           const i2 = sampleIndices[k + 1];
-          const z1 = coords[i1][2];
-          const z2 = coords[i2][2];
+          const z1 = denseCoords[i1][2];
+          const z2 = denseCoords[i2][2];
+          const spanDist = cumDist[i2] - cumDist[i1];
           for (let j = i1 + 1; j < i2; j++) {
-            const ratio = (j - i1) / (i2 - i1);
-            coords[j][2] = Math.round((z1 + ratio * (z2 - z1)) * 10) / 10;
+            const ratio = spanDist > 0 ? (cumDist[j] - cumDist[i1]) / spanDist : (j - i1) / (i2 - i1);
+            denseCoords[j][2] = Math.round((z1 + ratio * (z2 - z1)) * 10) / 10;
           }
         }
       }
     } catch (e) {
       // Ignorer silencieusement si hors-ligne
     }
-    return coords;
+    return denseCoords;
   }
 
   // Alias rétro-compatible
@@ -2764,22 +2834,35 @@ class GpxCreatorEditor {
   }
 
   computeTrackStats(coords) {
+    if (!coords || coords.length < 2) {
+      return { distanceKm: 0, elevationGain: 0 };
+    }
+
     let distMeters = 0;
-    let dPlus = 0;
-
     for (let i = 1; i < coords.length; i++) {
-      const p1 = coords[i - 1];
-      const p2 = coords[i];
+      distMeters += this.haversineDistance(coords[i - 1][0], coords[i - 1][1], coords[i][0], coords[i][1]);
+    }
 
-      // Distance haversine
-      const d = this.haversineDistance(p1[0], p1[1], p2[0], p2[1]);
-      distMeters += d;
+    // Lissage léger (moyenne mobile 3 points) + seuil d'hystérésis 2.0 m
+    // Évite la surestimation par micro-bruit tout en préservant 100 % des vraies montées (cohérent avec GPXParser)
+    const n = coords.length;
+    const smoothed = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const zPrev = coords[Math.max(0, i - 1)][2] || 0;
+      const zCur = coords[i][2] || 0;
+      const zNext = coords[Math.min(n - 1, i + 1)][2] || 0;
+      smoothed[i] = (zPrev + zCur + zNext) / 3;
+    }
 
-      // Dénivelé
-      const ele1 = p1[2] || 0;
-      const ele2 = p2[2] || 0;
-      if (ele2 > ele1) {
-        dPlus += (ele2 - ele1);
+    let dPlus = 0;
+    let lastRefEle = smoothed[0];
+    const HYSTERESIS_M = 2.0;
+
+    for (let i = 1; i < n; i++) {
+      const delta = smoothed[i] - lastRefEle;
+      if (Math.abs(delta) >= HYSTERESIS_M) {
+        if (delta > 0) dPlus += delta;
+        lastRefEle = smoothed[i];
       }
     }
 
