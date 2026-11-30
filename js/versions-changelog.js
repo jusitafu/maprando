@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.12';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.13';
   window.MAPRANDO_CURRENT_DATE = '30/11/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.13',
+      date: '30/11/2026',
+      builds: 'v261',
+      title: 'Profils altimétriques synthétiques : fusion des micro-tranches de pente',
+      details: 'Élimination de l\'effet « code-barres » sur les profils altimétriques des 2 cartes (et impressions A4/A3 / PDF) : fenêtre de lissage élargie (~3,5 %, 200 m à 600 m) et fusion automatique de toute bande couleur/motif trop étroite (< ~4 % du parcours, soit 250 m à 700 m min) dans la zone voisine la plus proche.'
+    },
     {
       version: 'α3.12',
       date: '30/11/2026',

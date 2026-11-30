@@ -124,10 +124,9 @@ class ElevationProfile {
     const n = points.length;
     const slopes = new Array(n).fill(0);
     if (n < 2) return slopes;
-    // Fenêtre de lissage adaptative (~2,5 % du parcours, bornée entre 150 m et 400 m)
-    // Évite le découpage couleur/motif trop haché tout en restant fidèle aux vraies pentes
+    // Fenêtre de lissage adaptative (~3,5 % du parcours, bornée entre 200 m et 600 m)
     const totalDistKm = Math.max(0, Number(points[n - 1].dist || 0) - Number(points[0].dist || 0));
-    const windowKm = Math.max(0.15, Math.min(0.40, totalDistKm * 0.025));
+    const windowKm = Math.max(0.20, Math.min(0.60, totalDistKm * 0.035));
     for (let i = 0; i < n; i++) {
       let i1 = i, i2 = i;
       const d0 = Number(points[i].dist || 0);
@@ -161,9 +160,84 @@ class ElevationProfile {
     };
 
     // Regrouper les segments consécutifs de même tranche et même sens (montée/descente)
+    const segments = [];
     let segStart = 0;
     let curBand = ElevationProfile.getBandForSlope(slopes[0], cfg);
     let curIsDesc = slopes[0] < -2.5;
+
+    const makeSegment = (startIdx, endIdx, band, isDesc) => {
+      const startDist = Number(points[startIdx].dist || 0);
+      const endDist = Number(points[endIdx].dist || 0);
+      const lenKm = Math.max(0, endDist - startDist);
+      const eleDelta = Number(points[endIdx].ele || 0) - Number(points[startIdx].ele || 0);
+      const avgSlope = lenKm > 0.005 ? (eleDelta / (lenKm * 1000)) * 100 : slopes[startIdx];
+      return { startIdx, endIdx, band, isDesc, startDist, endDist, lenKm, avgSlope };
+    };
+
+    for (let i = 1; i < points.length; i++) {
+      const band = ElevationProfile.getBandForSlope(slopes[i], cfg);
+      const isDesc = slopes[i] < -2.5;
+      if (band.id !== curBand.id || isDesc !== curIsDesc) {
+        if (i > segStart) {
+          segments.push(makeSegment(segStart, i, curBand, curIsDesc));
+        }
+        segStart = i;
+        curBand = band;
+        curIsDesc = isDesc;
+      }
+    }
+    if (points.length - 1 > segStart) {
+      segments.push(makeSegment(segStart, points.length - 1, curBand, curIsDesc));
+    }
+
+    // Fusion anti-zébrure : absorber toute micro-tranche inférieure à ~4 % du parcours (250 m à 700 m min)
+    const totalDistKm = Math.max(0, Number(points[points.length - 1].dist || 0) - Number(points[0].dist || 0));
+    const minSegKm = totalDistKm > 0.5 ? Math.max(0.25, Math.min(0.70, totalDistKm * 0.04)) : 0;
+
+    while (minSegKm > 0 && segments.length > 1) {
+      let shortestIdx = -1;
+      let shortestLen = Infinity;
+      for (let s = 0; s < segments.length; s++) {
+        if (segments[s].lenKm < shortestLen) {
+          shortestLen = segments[s].lenKm;
+          shortestIdx = s;
+        }
+      }
+      if (shortestIdx === -1 || shortestLen >= minSegKm) break;
+
+      const cur = segments[shortestIdx];
+      let mergeIntoLeft = false;
+      if (shortestIdx === 0) {
+        mergeIntoLeft = false;
+      } else if (shortestIdx === segments.length - 1) {
+        mergeIntoLeft = true;
+      } else {
+        const left = segments[shortestIdx - 1];
+        const right = segments[shortestIdx + 1];
+        const diffLeft = Math.abs(cur.avgSlope - left.avgSlope);
+        const diffRight = Math.abs(cur.avgSlope - right.avgSlope);
+        mergeIntoLeft = diffLeft <= diffRight;
+      }
+
+      if (mergeIntoLeft) {
+        const left = segments[shortestIdx - 1];
+        segments[shortestIdx - 1] = makeSegment(left.startIdx, cur.endIdx, left.band, left.isDesc);
+        segments.splice(shortestIdx, 1);
+      } else {
+        const right = segments[shortestIdx + 1];
+        segments[shortestIdx + 1] = makeSegment(cur.startIdx, right.endIdx, right.band, right.isDesc);
+        segments.splice(shortestIdx, 1);
+      }
+
+      // Réunir les segments adjacents devenus identiques
+      for (let k = 0; k < segments.length - 1; k++) {
+        if (segments[k].band.id === segments[k + 1].band.id && segments[k].isDesc === segments[k + 1].isDesc) {
+          segments[k] = makeSegment(segments[k].startIdx, segments[k + 1].endIdx, segments[k].band, segments[k].isDesc);
+          segments.splice(k + 1, 1);
+          k--;
+        }
+      }
+    }
 
     const flushSegment = (startIdx, endIdx, band, isDesc) => {
       if (endIdx <= startIdx) return;
@@ -189,17 +263,9 @@ class ElevationProfile {
       ctx.stroke();
     };
 
-    for (let i = 1; i < points.length; i++) {
-      const band = ElevationProfile.getBandForSlope(slopes[i], cfg);
-      const isDesc = slopes[i] < -2.5;
-      if (band.id !== curBand.id || isDesc !== curIsDesc) {
-        flushSegment(segStart, i, curBand, curIsDesc);
-        segStart = i;
-        curBand = band;
-        curIsDesc = isDesc;
-      }
+    for (const seg of segments) {
+      flushSegment(seg.startIdx, seg.endIdx, seg.band, seg.isDesc);
     }
-    flushSegment(segStart, points.length - 1, curBand, curIsDesc);
     return slopes;
   }
 
