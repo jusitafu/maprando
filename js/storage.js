@@ -687,14 +687,15 @@ class StorageManager {
     if (targetDbId === this.getActiveDatabaseId()) {
       // Sécurité anti-effacement : Si le Cloud renvoie 0 résultat, ne jamais écraser les randonnées locales existantes !
       if (cloudHikes.length > 0) {
-        const customLocal = (this.memoryHikes || []).filter(h => !cloudHikes.some(c => c.id === h.id || c.name === h.name) && !this.isFakeHike(h));
-        this.memoryHikes = [...cloudHikes, ...customLocal];
+        // Le Cloud fait foi : remplace le cache local afin d'éviter la résurrection des traces supprimées sur Supabase
+        this.memoryHikes = cloudHikes;
         this.saveToLocalStorage();
 
         if (this.db && this.db.objectStoreNames.contains(this.storeName)) {
           try {
             const tx = this.db.transaction([this.storeName], 'readwrite');
             const store = tx.objectStore(this.storeName);
+            store.clear();
             for (const h of this.memoryHikes) {
               store.put(h);
             }

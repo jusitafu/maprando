@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.14';
-  window.MAPRANDO_CURRENT_DATE = '30/11/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.15';
+  window.MAPRANDO_CURRENT_DATE = '01/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.15',
+      date: '01/12/2026',
+      builds: 'v264',
+      title: 'Dédoublonnage base Sanaryens, recherche universelle & épuration carte Randonner',
+      details: 'Suppression des 212 doublons JLDApps dans la table Club Randonneurs Sanaryens sur Supabase (15 traces exclusives conservées, Base JLDApps strictement sanctuarisée à 295 randonnées) avec autorité Cloud sur le cache local ; retrait du bouton redondant « Mode d\'emploi » sur la carte Randonner et activation de la barre de recherche universelle (lieux, chemins, GR® et cours d\'eau + Ma position) sans chevauchement avec l\'IBP Index ni les commandes de zoom.'
+    },
     {
       version: 'α3.14',
       date: '30/11/2026',

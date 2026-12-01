@@ -1109,7 +1109,6 @@
       const headerSubLocation = document.getElementById('header-sub-location');
       const ibpLegend = document.getElementById('map-ibp-legend');
       const searchBox = document.getElementById('map-world-search-box');
-      const btnMapManual = document.getElementById('btn-map-manual');
       const outdoorGearBar = document.getElementById('outdoor-gear-header-bar');
 
       // Dans le module Carte & Outils : masquer strictement le bouton de téléchargement
@@ -1140,15 +1139,10 @@
         if (centerPillText) {
           centerPillText.textContent = "Outils Cartographiques & GPX";
         }
-        // Masquer complètement l'IBP index et le Mode d'emploi RandoFinder en mode Carte & Outils
-        // Masquer complètement l'IBP index et le Mode d'emploi RandoFinder en mode Carte & Outils
+        // Masquer complètement l'IBP index en mode Carte & Outils
         if (ibpLegend) {
           ibpLegend.classList.add('hidden');
           ibpLegend.style.setProperty('display', 'none', 'important');
-        }
-        if (btnMapManual) {
-          btnMapManual.classList.add('hidden');
-          btnMapManual.style.setProperty('display', 'none', 'important');
         }
         if (searchBox) {
           searchBox.classList.remove('hidden');
@@ -1217,22 +1211,19 @@
           }
         }
       } else {
-        // En mode Randonner : restaurer la barre Sélection Rando, Randonneurs Sanaryens, l'IBP index et le mode d'emploi
+        // En mode Randonner : restaurer la barre Sélection Rando, Randonneurs Sanaryens, l'IBP index et la recherche universelle
         if (outdoorGearBar) {
           outdoorGearBar.classList.remove('hidden');
           outdoorGearBar.style.display = '';
         }
         if (ibpLegend) {
           ibpLegend.classList.remove('hidden');
-          ibpLegend.style.display = '';
-        }
-        if (btnMapManual) {
-          btnMapManual.classList.remove('hidden');
-          btnMapManual.style.display = '';
+          ibpLegend.classList.add('flex');
+          ibpLegend.style.display = 'flex';
         }
         if (searchBox) {
-          searchBox.classList.add('hidden');
-          searchBox.style.setProperty('display', 'none', 'important');
+          searchBox.classList.remove('hidden');
+          searchBox.style.setProperty('display', 'flex', 'important');
         }
 
         // En mode adhérent : restaurer Randonneurs Sanaryens et masquer Map & Rando libre
