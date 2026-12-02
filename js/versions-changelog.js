@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.15';
-  window.MAPRANDO_CURRENT_DATE = '01/12/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.16';
+  window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.16',
+      date: '02/12/2026',
+      builds: 'v265',
+      title: 'Menu clic droit sur carte (Copier GPS / Fiche complète / Coller et centrer)',
+      details: 'Ajout d\'un menu contextuel au clic droit (et appui long sur mobile) sur la carte : fige exactement le point visé (WGS84, UTM, altitude IGN RGE ALTI et commune) avec options « Copier GPS », « Copier fiche complète » et « Coller des coordonnées (Aller au point) » (formats décimaux, DMS, UTM et liens Google Maps/OSM), et suppression du bouton redondant « Copier » de la barre noire du bas.'
+    },
     {
       version: 'α3.15',
       date: '01/12/2026',

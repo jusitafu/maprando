@@ -1166,6 +1166,8 @@ class MapManager {
       this.handleMapMouseOutForTrack();
     });
 
+    this.initMapContextMenu();
+
 
 
     setTimeout(() => {
@@ -3661,6 +3663,624 @@ class MapManager {
 
   }
 
+  /**
+   * Parse des coordonnées GPS (décimales, cardinales, DMS, fiche RandoFinder), UTM ou URL Maps/OSM
+   * Retourne { lat, lon, format } ou null si invalide
+   */
+  static parseCoordinatesText(raw) {
+    if (typeof raw !== 'string') return null;
+    const text = raw.trim();
+    if (!text) return null;
+
+    const toNum = (s) => parseFloat(String(s).replace(',', '.'));
+    const validResult = (lat, lon, format) => {
+      if (
+        Number.isFinite(lat) &&
+        Number.isFinite(lon) &&
+        lat >= -90 &&
+        lat <= 90 &&
+        lon >= -180 &&
+        lon <= 180
+      ) {
+        return { lat, lon, format };
+      }
+      return null;
+    };
+
+    // 1. URLs Google Maps (@lat,lon / ?q=lat,lon) et OpenStreetMap (#map=zoom/lat/lon)
+    const urlAt = text.match(/@(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (urlAt) {
+      const res = validResult(parseFloat(urlAt[1]), parseFloat(urlAt[2]), 'url');
+      if (res) return res;
+    }
+    const urlQuery = text.match(/[?&](?:q|ll|query)=(-?\d+(?:\.\d+)?),(-?\d+(?:\.\d+)?)/);
+    if (urlQuery) {
+      const res = validResult(parseFloat(urlQuery[1]), parseFloat(urlQuery[2]), 'url');
+      if (res) return res;
+    }
+    const urlOsm = text.match(/#map=\d+\/(-?\d+(?:\.\d+)?)\/(-?\d+(?:\.\d+)?)/);
+    if (urlOsm) {
+      const res = validResult(parseFloat(urlOsm[1]), parseFloat(urlOsm[2]), 'url');
+      if (res) return res;
+    }
+
+    // 2. Fiche complète copiée depuis RandoFinder
+    const rfMatch = text.match(/GPS\s+WGS84\s*:\s*([+-]?\d+(?:[.,]\d+)?)°?\s*,\s*([+-]?\d+(?:[.,]\d+)?)°?/i);
+    if (rfMatch) {
+      const res = validResult(toNum(rfMatch[1]), toNum(rfMatch[2]), 'randofinder');
+      if (res) return res;
+    }
+
+    // 3. Degrés Minutes Secondes (DMS) : ex. 43°08'00.6"N 5°42'59.0"E
+    const dmsMatch = text.match(/(\d{1,3})\s*°\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:"|″|'')?\s*([NSEOW])\b[^0-9+-]*?(\d{1,3})\s*°\s*(\d{1,2})\s*['′]\s*(\d{1,2}(?:[.,]\d+)?)\s*(?:"|″|'')?\s*([NSEOW])/i);
+    if (dmsMatch) {
+      const m1 = parseInt(dmsMatch[2], 10);
+      const s1 = toNum(dmsMatch[3]);
+      const d1 = dmsMatch[4].toUpperCase();
+      const m2 = parseInt(dmsMatch[6], 10);
+      const s2 = toNum(dmsMatch[7]);
+      const d2 = dmsMatch[8].toUpperCase();
+      if (m1 < 60 && s1 < 60 && m2 < 60 && s2 < 60) {
+        let v1 = parseInt(dmsMatch[1], 10) + m1 / 60 + s1 / 3600;
+        let v2 = parseInt(dmsMatch[5], 10) + m2 / 60 + s2 / 3600;
+        if (d1 === 'S' || d1 === 'O' || d1 === 'W') v1 = -v1;
+        if (d2 === 'S' || d2 === 'O' || d2 === 'W') v2 = -v2;
+        const isFirstLat = d1 === 'N' || d1 === 'S';
+        const isSecondLat = d2 === 'N' || d2 === 'S';
+        if (isFirstLat !== isSecondLat) {
+          const res = isFirstLat ? validResult(v1, v2, 'dms') : validResult(v2, v1, 'dms');
+          if (res) return res;
+        }
+      }
+    }
+
+    // 4. Coordonnées UTM : ex. 31T 728057 E 4777833 N
+    const utmMatch = text.match(/\b(\d{1,2})\s*([C-X])\s+(\d{5,7}(?:[.,]\d+)?)\s*(?:m\s*)?E?[,\s]+(\d{6,7}(?:[.,]\d+)?)\s*(?:m\s*)?N?\b/i);
+    if (utmMatch) {
+      const zone = parseInt(utmMatch[1], 10);
+      const band = utmMatch[2].toUpperCase();
+      const easting = toNum(utmMatch[3]);
+      const northing = toNum(utmMatch[4]);
+      if (zone >= 1 && zone <= 60 && Number.isFinite(easting) && Number.isFinite(northing)) {
+        const ll = MapManager.utmToLatLon(easting, northing, zone, band >= 'N');
+        const res = validResult(ll.lat, ll.lon, 'utm');
+        if (res) return res;
+      }
+    }
+
+    // 5. Degrés décimaux avec lettres cardinales : ex. 43.1335° N, 5.7164° O
+    const cardMatch = text.match(/([+-]?\d{1,3}(?:[.,]\d+)?)\s*°?\s*([NSEOW])\b\s*[,;\s/]+\s*([+-]?\d{1,3}(?:[.,]\d+)?)\s*°?\s*([NSEOW])\b/i);
+    if (cardMatch) {
+      const d1 = cardMatch[2].toUpperCase();
+      const d2 = cardMatch[4].toUpperCase();
+      let v1 = Math.abs(toNum(cardMatch[1]));
+      let v2 = Math.abs(toNum(cardMatch[3]));
+      if (d1 === 'S' || d1 === 'O' || d1 === 'W') v1 = -v1;
+      if (d2 === 'S' || d2 === 'O' || d2 === 'W') v2 = -v2;
+      const isFirstLat = d1 === 'N' || d1 === 'S';
+      const isSecondLat = d2 === 'N' || d2 === 'S';
+      if (isFirstLat !== isSecondLat) {
+        const res = isFirstLat ? validResult(v1, v2, 'cardinal') : validResult(v2, v1, 'cardinal');
+        if (res) return res;
+      }
+    }
+
+    // 6. Paire décimale simple : virgules françaises (43,1335 ; 5,7164) puis points standard (43.1335, 5.7164)
+    const frDecimalMatch = text.match(/^\s*([+-]?\d+,\d+)\s*[;\s/]+\s*([+-]?\d+,\d+)\s*$/);
+    if (frDecimalMatch) {
+      const res = validResult(toNum(frDecimalMatch[1]), toNum(frDecimalMatch[2]), 'decimal');
+      if (res) return res;
+    }
+    const stdDecimalMatch = text.match(/^\s*([+-]?\d+(?:\.\d+)?)\s*[,;\s/]+\s*([+-]?\d+(?:\.\d+)?)\s*$/);
+    if (stdDecimalMatch) {
+      const res = validResult(parseFloat(stdDecimalMatch[1]), parseFloat(stdDecimalMatch[2]), 'decimal');
+      if (res) return res;
+    }
+
+    return null;
+  }
+
+  /**
+   * Initialise le menu contextuel au clic droit (et appui long mobile) sur la carte
+   */
+  initMapContextMenu() {
+    if (this._contextMenuInitialized || !this.map) return;
+    this._contextMenuInitialized = true;
+
+    this.map.on('contextmenu', (e) => {
+      if (this.areaSelectionActive) return;
+
+      const orig = e.originalEvent;
+      if (orig && orig.target) {
+        if (orig.target.closest('.leaflet-control, #map-context-menu, #map-paste-coords-modal, #map-bottom-dock, #map-world-search-box, .floating-window')) {
+          return;
+        }
+        if (orig.target.closest('.leaflet-marker-icon') && window.GpxCreatorEditorInstance && window.GpxCreatorEditorInstance.mode === 'create') {
+          return;
+        }
+      }
+
+      if (orig) {
+        if (typeof orig.preventDefault === 'function') orig.preventDefault();
+        if (typeof orig.stopPropagation === 'function') orig.stopPropagation();
+      }
+
+      this.openMapContextMenu(e.latlng, orig);
+    });
+
+    this.map.on('click movestart zoomstart', () => this.closeMapContextMenu());
+
+    document.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Escape') {
+        this.closeMapContextMenu();
+        this.closePasteCoordsModal();
+      }
+    });
+
+    document.addEventListener('mousedown', (ev) => {
+      const menu = document.getElementById('map-context-menu');
+      if (menu && !menu.classList.contains('hidden') && !menu.contains(ev.target)) {
+        this.closeMapContextMenu();
+      }
+    });
+  }
+
+  _ensureContextMenuElement() {
+    let menu = document.getElementById('map-context-menu');
+    if (menu) return menu;
+
+    menu = document.createElement('div');
+    menu.id = 'map-context-menu';
+    menu.className = 'hidden';
+    menu.style.cssText = 'position:fixed;z-index:9999;width:280px;background:rgba(15,23,42,0.96);color:#f8fafc;border:2px solid rgba(51,65,85,0.95);border-radius:16px;box-shadow:0 20px 45px rgba(2,6,23,0.65);backdrop-filter:blur(12px);overflow:hidden;user-select:none;font-family:system-ui,-apple-system,sans-serif;';
+    menu.innerHTML = `
+      <div style="padding:10px 12px;border-bottom:1px solid rgba(51,65,85,0.85);background:rgba(30,41,59,0.55);">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:4px;">
+          <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:0.04em;color:#34d399;">📍 Point sélectionné</span>
+          <button id="ctx-menu-close" type="button" title="Fermer (Échap)" style="background:transparent;border:none;color:#94a3b8;font-size:13px;font-weight:900;cursor:pointer;padding:2px 6px;border-radius:6px;line-height:1;">✕</button>
+        </div>
+        <div id="ctx-menu-wgs84" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:800;color:#ffffff;"></div>
+        <div id="ctx-menu-utm" style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;font-weight:700;color:#7dd3fc;margin-top:2px;"></div>
+        <div id="ctx-menu-meta" style="display:none;font-size:11px;font-weight:600;color:#fcd34d;margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
+      </div>
+      <div style="padding:6px;display:flex;flex-direction:column;gap:4px;">
+        <button id="ctx-btn-copy-gps" type="button" style="width:100%;text-align:left;background:transparent;border:none;color:#f8fafc;padding:8px 10px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;gap:1px;">
+          <span style="font-size:12.5px;font-weight:800;">📍 Copier GPS</span>
+          <span id="ctx-hint-copy-gps" style="font-size:10.5px;color:#94a3b8;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;"></span>
+        </button>
+        <button id="ctx-btn-copy-full" type="button" style="width:100%;text-align:left;background:transparent;border:none;color:#f8fafc;padding:8px 10px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;gap:1px;">
+          <span style="font-size:12.5px;font-weight:800;">📋 Copier fiche complète</span>
+          <span style="font-size:10.5px;color:#94a3b8;">GPS + Altitude + Commune + UTM</span>
+        </button>
+        <div style="border-top:1px solid rgba(51,65,85,0.8);margin:2px 4px;"></div>
+        <button id="ctx-btn-paste-go" type="button" style="width:100%;text-align:left;background:transparent;border:none;color:#f8fafc;padding:8px 10px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;gap:1px;">
+          <span style="font-size:12.5px;font-weight:800;color:#6ee7b7;">📌 Coller des coordonnées</span>
+          <span style="font-size:10.5px;color:#94a3b8;">Aller au point (GPS ou UTM)</span>
+        </button>
+      </div>
+    `;
+
+    menu.addEventListener('contextmenu', (ev) => ev.preventDefault());
+    menu.querySelectorAll('#ctx-btn-copy-gps, #ctx-btn-copy-full, #ctx-btn-paste-go').forEach((btn) => {
+      btn.addEventListener('mouseenter', () => { btn.style.background = 'rgba(51,65,85,0.75)'; });
+      btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent'; });
+    });
+
+    document.body.appendChild(menu);
+
+    menu.querySelector('#ctx-menu-close').addEventListener('click', () => this.closeMapContextMenu());
+    menu.querySelector('#ctx-btn-copy-gps').addEventListener('click', () => this.copyContextMenuCoords('gps'));
+    menu.querySelector('#ctx-btn-copy-full').addEventListener('click', () => this.copyContextMenuCoords('full'));
+    menu.querySelector('#ctx-btn-paste-go').addEventListener('click', () => this.pasteCoordsFromClipboardAndGo());
+
+    return menu;
+  }
+
+  _updateContextMenuMeta() {
+    const metaEl = document.getElementById('ctx-menu-meta');
+    const pt = this._contextMenuPoint;
+    if (!metaEl || !pt) return;
+
+    const parts = [];
+    if (pt.elevation !== null && pt.elevation !== undefined) {
+      parts.push(`⛰️ ${pt.elevation} m`);
+    }
+    if (pt.city) {
+      parts.push(`🏛️ ${pt.city}`);
+    }
+
+    if (parts.length > 0) {
+      metaEl.textContent = parts.join(' • ');
+      metaEl.style.display = 'block';
+    } else {
+      metaEl.textContent = '';
+      metaEl.style.display = 'none';
+    }
+  }
+
+  async _fetchContextMenuMetadata(lat, lon, token) {
+    if (!this.isInsideFrance(lat, lon) || !this._contextMenuPoint) return;
+
+    if (this._ctxAbortCtrl) {
+      try { this._ctxAbortCtrl.abort(); } catch (_) {}
+    }
+    this._ctxAbortCtrl = new AbortController();
+    const signal = this._ctxAbortCtrl.signal;
+
+    const needElev = this._contextMenuPoint.elevation === null;
+    const needCity = !this._contextMenuPoint.city;
+
+    if (needElev) {
+      fetch(`https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?lon=${lon}&lat=${lat}&resource=ign_rge_alti_wld`, {
+        signal,
+        headers: { 'Accept': 'application/json' }
+      }).then((resp) => resp.ok ? resp.json() : null).then((data) => {
+        if (!this._contextMenuPoint || this._contextMenuPoint._token !== token) return;
+        const rawZ = data?.elevations?.[0]?.z;
+        if (typeof rawZ === 'number' && rawZ > -9999) {
+          this._contextMenuPoint.elevation = Math.round(rawZ);
+          this._updateContextMenuMeta();
+        }
+      }).catch(() => {});
+    }
+
+    if (needCity) {
+      fetch(`https://geo.api.gouv.fr/communes?lat=${lat}&lon=${lon}&fields=nom,code,codeDepartement`, {
+        signal,
+        headers: { 'Accept': 'application/json' }
+      }).then((resp) => resp.ok ? resp.json() : null).then((data) => {
+        if (!this._contextMenuPoint || this._contextMenuPoint._token !== token) return;
+        if (Array.isArray(data) && data.length > 0 && data[0].nom) {
+          const item = data[0];
+          this._contextMenuPoint.city = `${item.nom}${item.codeDepartement ? ` (${item.codeDepartement})` : ''}`;
+          this._updateContextMenuMeta();
+        }
+      }).catch(() => {});
+    }
+  }
+
+  openMapContextMenu(latlng, originalEvent) {
+    if (!this.map || !latlng) return;
+    this.closeMapContextMenu();
+
+    const lat = latlng.lat;
+    const lon = latlng.lng;
+    const latStr = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? 'N' : 'S'}`;
+    const lonStr = `${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? 'E' : 'O'}`;
+    const utm = MapManager.latLonToUtm(lat, lon);
+    const elevKey = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+    const cachedElev = (this._elevationCache && this._elevationCache.has(elevKey)) ? this._elevationCache.get(elevKey) : null;
+
+    let cachedCity = '';
+    if (this._spatialCityBboxes && this._spatialCityBboxes.length > 0) {
+      for (let i = this._spatialCityBboxes.length - 1; i >= 0; i--) {
+        const box = this._spatialCityBboxes[i];
+        if (lat >= box.minLat && lat <= box.maxLat && lon >= box.minLon && lon <= box.maxLon) {
+          cachedCity = box.name;
+          break;
+        }
+      }
+    }
+
+    const token = Date.now() + Math.random();
+    this._contextMenuPoint = {
+      lat,
+      lon,
+      latStr,
+      lonStr,
+      utm,
+      elevation: cachedElev,
+      city: cachedCity,
+      _token: token
+    };
+
+    const targetIcon = L.divIcon({
+      className: 'rf-ctx-target-marker',
+      html: '<div style="width:18px;height:18px;border-radius:9999px;background:rgba(16,185,129,0.28);border:2px solid #10b981;display:flex;align-items:center;justify-content:center;box-shadow:0 0 0 3px rgba(15,23,42,0.55);"><div style="width:6px;height:6px;border-radius:9999px;background:#34d399;border:1px solid #ffffff;"></div></div>',
+      iconSize: [18, 18],
+      iconAnchor: [9, 9]
+    });
+    this._contextMenuMarker = L.marker([lat, lon], {
+      icon: targetIcon,
+      interactive: false,
+      zIndexOffset: 2000
+    }).addTo(this.map);
+
+    const menu = this._ensureContextMenuElement();
+    const gpsShort = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+    menu.querySelector('#ctx-menu-wgs84').textContent = `${latStr}, ${lonStr}`;
+    menu.querySelector('#ctx-menu-utm').textContent = `🌐 ${utm.zone}${utm.band} ${utm.easting} E ${utm.northing} N`;
+    menu.querySelector('#ctx-hint-copy-gps').textContent = gpsShort;
+    this._updateContextMenuMeta();
+
+    let rawX = null;
+    let rawY = null;
+    if (originalEvent) {
+      if (typeof originalEvent.clientX === 'number' && typeof originalEvent.clientY === 'number') {
+        rawX = originalEvent.clientX;
+        rawY = originalEvent.clientY;
+      } else if (originalEvent.touches && originalEvent.touches[0]) {
+        rawX = originalEvent.touches[0].clientX;
+        rawY = originalEvent.touches[0].clientY;
+      } else if (originalEvent.changedTouches && originalEvent.changedTouches[0]) {
+        rawX = originalEvent.changedTouches[0].clientX;
+        rawY = originalEvent.changedTouches[0].clientY;
+      }
+    }
+    if (rawX === null || rawY === null) {
+      const cPt = this.map.latLngToContainerPoint(latlng);
+      const rect = this.map.getContainer().getBoundingClientRect();
+      rawX = rect.left + cPt.x;
+      rawY = rect.top + cPt.y;
+    }
+
+    menu.classList.remove('hidden');
+    const pad = 10;
+    const mw = menu.offsetWidth || 280;
+    const mh = menu.offsetHeight || 220;
+    const posX = Math.max(pad, Math.min(rawX + 4, window.innerWidth - mw - pad));
+    const posY = Math.max(pad, Math.min(rawY + 4, window.innerHeight - mh - pad));
+    menu.style.left = `${posX}px`;
+    menu.style.top = `${posY}px`;
+
+    if (this.isInsideFrance(lat, lon) && (cachedElev === null || !cachedCity)) {
+      this._fetchContextMenuMetadata(lat, lon, token);
+    }
+  }
+
+  closeMapContextMenu() {
+    if (this._ctxAbortCtrl) {
+      try { this._ctxAbortCtrl.abort(); } catch (_) {}
+      this._ctxAbortCtrl = null;
+    }
+    const menu = document.getElementById('map-context-menu');
+    if (menu) menu.classList.add('hidden');
+    if (this._contextMenuMarker && this.map) {
+      try { this.map.removeLayer(this._contextMenuMarker); } catch (_) {}
+    }
+    this._contextMenuMarker = null;
+  }
+
+  async _writeTextToClipboard(text, fallbackLabel = 'Coordonnées GPS :') {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch (_) {}
+    }
+
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.cssText = 'position:fixed;left:-9999px;top:-9999px;opacity:0;';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      ta.remove();
+      if (ok) return true;
+    } catch (_) {}
+
+    prompt(fallbackLabel, text);
+    return false;
+  }
+
+  async copyContextMenuCoords(mode = 'gps') {
+    const pt = this._contextMenuPoint;
+    if (!pt) return;
+
+    const gpsShort = `${pt.lat.toFixed(5)}, ${pt.lon.toFixed(5)}`;
+    const altText = (pt.elevation !== null && pt.elevation !== undefined) ? ` • Alt. ${pt.elevation} m` : '';
+    const cityText = pt.city ? ` • ${pt.city}` : '';
+    const fullText = `GPS WGS84 : ${pt.lat.toFixed(5)}°, ${pt.lon.toFixed(5)}° (${pt.latStr}, ${pt.lonStr}${altText}${cityText}) | Carroyage UTM : ${pt.utm.zone}${pt.utm.band} ${pt.utm.easting} m E, ${pt.utm.northing} m N`;
+    const text = mode === 'full' ? fullText : gpsShort;
+
+    const saved = { lat: pt.lat, lon: pt.lon, label: gpsShort, fullText };
+    this._copiedMapCoords = saved;
+    try { localStorage.setItem('rf_last_copied_coords', JSON.stringify(saved)); } catch (_) {}
+
+    await this._writeTextToClipboard(text, mode === 'full' ? 'Fiche coordonnées GPS & UTM :' : 'Coordonnées GPS :');
+    this.closeMapContextMenu();
+
+    if (window.App && typeof window.App.showToast === 'function') {
+      const msg = mode === 'full'
+        ? `📋 Fiche complète copiée : ${gpsShort}${altText}${cityText}`
+        : `📍 Coordonnées GPS copiées : ${gpsShort}`;
+      window.App.showToast(msg, 'success');
+    }
+  }
+
+  copyPastedPointGps(lat, lon) {
+    const label = `${Number(lat).toFixed(5)}, ${Number(lon).toFixed(5)}`;
+    this._writeTextToClipboard(label, 'Coordonnées GPS :');
+    if (window.App && typeof window.App.showToast === 'function') {
+      window.App.showToast(`📍 Coordonnées GPS copiées : ${label}`, 'success');
+    }
+  }
+
+  async pasteCoordsFromClipboardAndGo() {
+    this.closeMapContextMenu();
+    let clipText = '';
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        clipText = await navigator.clipboard.readText();
+      } catch (_) {}
+    }
+
+    const parsed = MapManager.parseCoordinatesText(clipText);
+    if (parsed) {
+      this.goToPastedCoords(parsed.lat, parsed.lon, clipText.trim());
+      return;
+    }
+
+    this.openPasteCoordsModal(clipText || '');
+  }
+
+  _ensurePasteCoordsModal() {
+    let modal = document.getElementById('map-paste-coords-modal');
+    if (modal) return modal;
+
+    modal = document.createElement('div');
+    modal.id = 'map-paste-coords-modal';
+    modal.className = 'hidden';
+    modal.style.cssText = 'position:fixed;inset:0;z-index:10000;background:rgba(2,6,23,0.72);backdrop-filter:blur(4px);display:none;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
+    modal.innerHTML = `
+      <div style="width:100%;max-width:440px;background:#0f172a;color:#f8fafc;border:2px solid #334155;border-radius:18px;box-shadow:0 24px 55px rgba(0,0,0,0.6);overflow:hidden;">
+        <div style="padding:14px 16px;border-bottom:1px solid #334155;display:flex;align-items:center;justify-content:space-between;background:#1e293b;">
+          <div style="font-size:14px;font-weight:900;color:#6ee7b7;">📌 Coller des coordonnées (Aller au point)</div>
+          <button id="btn-close-paste-modal" type="button" style="background:transparent;border:none;color:#94a3b8;font-size:15px;font-weight:900;cursor:pointer;padding:2px 6px;">✕</button>
+        </div>
+        <div style="padding:16px;display:flex;flex-direction:column;gap:10px;">
+          <p style="margin:0;font-size:12px;color:#cbd5e1;line-height:1.45;">
+            Collez des coordonnées <strong>GPS</strong> (décimales, DMS, fiche RandoFinder, lien Google Maps/OSM) ou <strong>UTM</strong> :
+          </p>
+          <input id="input-paste-coords" type="text" autocomplete="off" spellcheck="false"
+            placeholder="Ex: 43.1335, 5.7164 ou 31T 728057 E 4777833 N"
+            style="width:100%;box-sizing:border-box;padding:10px 12px;border-radius:12px;background:#020617;color:#ffffff;border:2px solid #475569;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;font-weight:700;outline:none;">
+          <div id="paste-coords-error" style="display:none;font-size:11.5px;font-weight:700;color:#fda4af;background:rgba(136,19,55,0.35);border:1px solid rgba(251,113,133,0.4);padding:7px 10px;border-radius:10px;"></div>
+          <button id="btn-use-last-copied-coords" type="button" style="display:none;width:100%;text-align:left;padding:8px 10px;border-radius:10px;background:rgba(16,185,129,0.14);border:1px solid rgba(52,211,153,0.45);color:#6ee7b7;font-size:11.5px;font-weight:800;cursor:pointer;"></button>
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-top:4px;">
+            <button id="btn-cancel-paste-coords" type="button" style="padding:8px 14px;border-radius:10px;background:#1e293b;border:1px solid #475569;color:#cbd5e1;font-size:12.5px;font-weight:800;cursor:pointer;">Annuler</button>
+            <button id="btn-submit-paste-coords" type="button" style="padding:8px 16px;border-radius:10px;background:#059669;border:1px solid #10b981;color:#ffffff;font-size:12.5px;font-weight:900;cursor:pointer;">Aller au point</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    const submit = () => {
+      const input = modal.querySelector('#input-paste-coords');
+      const errEl = modal.querySelector('#paste-coords-error');
+      const rawVal = input ? input.value : '';
+      const parsed = MapManager.parseCoordinatesText(rawVal);
+      if (!parsed) {
+        if (errEl) {
+          errEl.textContent = "Format non reconnu. Exemples : 43.1335, 5.7164 ou 31T 728057 E 4777833 N";
+          errEl.style.display = 'block';
+        }
+        return;
+      }
+      if (errEl) errEl.style.display = 'none';
+      this.closePasteCoordsModal();
+      this.goToPastedCoords(parsed.lat, parsed.lon, rawVal.trim());
+    };
+
+    modal.addEventListener('mousedown', (ev) => {
+      if (ev.target === modal) this.closePasteCoordsModal();
+    });
+    modal.querySelector('#btn-close-paste-modal').addEventListener('click', () => this.closePasteCoordsModal());
+    modal.querySelector('#btn-cancel-paste-coords').addEventListener('click', () => this.closePasteCoordsModal());
+    modal.querySelector('#btn-submit-paste-coords').addEventListener('click', submit);
+    modal.querySelector('#input-paste-coords').addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        submit();
+      }
+    });
+
+    return modal;
+  }
+
+  openPasteCoordsModal(initialText = '') {
+    const modal = this._ensurePasteCoordsModal();
+    const input = modal.querySelector('#input-paste-coords');
+    const errEl = modal.querySelector('#paste-coords-error');
+    const lastBtn = modal.querySelector('#btn-use-last-copied-coords');
+
+    if (errEl) errEl.style.display = 'none';
+    if (input) input.value = initialText || '';
+
+    let lastSaved = this._copiedMapCoords || null;
+    if (!lastSaved) {
+      try {
+        const raw = localStorage.getItem('rf_last_copied_coords');
+        if (raw) lastSaved = JSON.parse(raw);
+      } catch (_) {}
+    }
+
+    if (lastBtn && lastSaved && typeof lastSaved.lat === 'number' && typeof lastSaved.lon === 'number') {
+      const label = lastSaved.label || `${lastSaved.lat.toFixed(5)}, ${lastSaved.lon.toFixed(5)}`;
+      lastBtn.textContent = `📍 Dernier point copié : ${label}`;
+      lastBtn.style.display = 'block';
+      lastBtn.onclick = () => {
+        this.closePasteCoordsModal();
+        this.goToPastedCoords(lastSaved.lat, lastSaved.lon, label);
+      };
+    } else if (lastBtn) {
+      lastBtn.style.display = 'none';
+    }
+
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+    setTimeout(() => {
+      if (input) {
+        input.focus();
+        input.select();
+      }
+    }, 30);
+  }
+
+  closePasteCoordsModal() {
+    const modal = document.getElementById('map-paste-coords-modal');
+    if (modal) {
+      modal.classList.add('hidden');
+      modal.style.display = 'none';
+    }
+  }
+
+  clearPastedPointMarker() {
+    if (this._pastedPointMarker && this.map) {
+      try { this.map.removeLayer(this._pastedPointMarker); } catch (_) {}
+    }
+    this._pastedPointMarker = null;
+  }
+
+  goToPastedCoords(lat, lon, rawLabel = '') {
+    if (!this.map || !Number.isFinite(lat) || !Number.isFinite(lon)) return;
+
+    this.clearPastedPointMarker();
+
+    const targetZoom = Math.max(this.map.getZoom() || 13, 15);
+    this.map.setView([lat, lon], targetZoom, { animate: true });
+
+    const latStr = `${Math.abs(lat).toFixed(5)}° ${lat >= 0 ? 'N' : 'S'}`;
+    const lonStr = `${Math.abs(lon).toFixed(5)}° ${lon >= 0 ? 'E' : 'O'}`;
+    const utm = MapManager.latLonToUtm(lat, lon);
+    const gpsShort = `${lat.toFixed(5)}, ${lon.toFixed(5)}`;
+
+    const pinIcon = L.divIcon({
+      className: 'rf-pasted-point-pin',
+      html: '<div style="width:26px;height:26px;border-radius:9999px;background:#059669;color:#ffffff;border:3px solid #ffffff;box-shadow:0 6px 14px rgba(2,6,23,0.45);display:flex;align-items:center;justify-content:center;font-size:13px;">📌</div>',
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
+    });
+
+    const popupHtml = `
+      <div style="min-width:210px;font-family:system-ui,-apple-system,sans-serif;">
+        <div style="font-weight:900;font-size:12.5px;color:#065f46;margin-bottom:4px;">📌 Point collé</div>
+        <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;font-weight:800;color:#0f172a;">${gpsShort}</div>
+        <div style="font-size:11px;color:#475569;margin-top:1px;">${latStr}, ${lonStr}</div>
+        <div style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:#0369a1;margin-top:2px;">UTM ${utm.zone}${utm.band} ${utm.easting} E ${utm.northing} N</div>
+        <div style="display:flex;gap:6px;margin-top:8px;">
+          <button type="button" onclick="window.MapManagerInstance?.copyPastedPointGps(${lat.toFixed(6)}, ${lon.toFixed(6)})" style="flex:1;padding:5px 8px;border-radius:8px;background:#0f172a;color:#ffffff;border:none;font-size:11px;font-weight:800;cursor:pointer;">📋 Copier GPS</button>
+          <button type="button" onclick="window.MapManagerInstance?.clearPastedPointMarker()" style="padding:5px 8px;border-radius:8px;background:#fee2e2;color:#991b1b;border:1px solid #fecaca;font-size:11px;font-weight:800;cursor:pointer;">🗑️ Effacer</button>
+        </div>
+      </div>
+    `;
+
+    this._pastedPointMarker = L.marker([lat, lon], {
+      icon: pinIcon,
+      zIndexOffset: 1800
+    }).addTo(this.map).bindPopup(popupHtml).openPopup();
+
+    this.updateCursorCoords({ lat, lng: lon });
+
+    if (window.App && typeof window.App.showToast === 'function') {
+      window.App.showToast(`📌 Centré sur ${gpsShort}`, 'success');
+    }
+  }
+
   // =========================================================================
 
   // SAISIE DE L'ÉCHELLE NUMÉRIQUE
@@ -4325,6 +4945,8 @@ class MapManager {
     try { if (typeof this.resetMeasurePath === 'function') this.resetMeasurePath(); } catch (e) { console.warn("resetMeasurePath:", e); }
     try { if (typeof this.cancelAreaSelection === 'function') this.cancelAreaSelection(); } catch (e) { console.warn("cancelAreaSelection:", e); }
     try { if (this.clickModeActive && typeof this.setClickMode === 'function') this.setClickMode(false); } catch (e) { console.warn("setClickMode:", e); }
+    try { if (typeof this.closeMapContextMenu === 'function') this.closeMapContextMenu(); } catch (e) {}
+    try { if (typeof this.clearPastedPointMarker === 'function') this.clearPastedPointMarker(); } catch (e) {}
   }
 
 
