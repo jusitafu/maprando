@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.20';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.21';
   window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.21',
+      date: '02/12/2026',
+      builds: 'v270',
+      title: 'Limites communales haute visibilité en trait blanc-noir-blanc',
+      details: 'Renforcement du contraste des frontières de villes/communes affichées depuis la recherche : double contour superposé blanc (7 px) / noir (3 px) donnant un trait continu blanc-noir-blanc très lisible sur fond IGN, satellite ou cadastre.'
+    },
     {
       version: 'α3.20',
       date: '02/12/2026',

@@ -675,17 +675,30 @@
       }
 
       this.clearWorldSearchBoundary(map);
-      window._worldSearchBoundaryLayer = L.geoJSON(geojson, {
+      const boundaryHaloLayer = L.geoJSON(geojson, {
         interactive: false,
         style: {
-          color: '#334155',
-          weight: 2.5,
-          opacity: 0.9,
-          dashArray: '6, 4',
-          fillColor: '#475569',
+          color: '#ffffff',
+          weight: 7,
+          opacity: 0.95,
+          lineCap: 'round',
+          lineJoin: 'round',
+          fillColor: '#1e293b',
           fillOpacity: 0.28
         }
-      }).addTo(map);
+      });
+      const boundaryCoreLayer = L.geoJSON(geojson, {
+        interactive: false,
+        style: {
+          color: '#000000',
+          weight: 3,
+          opacity: 1,
+          lineCap: 'round',
+          lineJoin: 'round',
+          fill: false
+        }
+      });
+      window._worldSearchBoundaryLayer = L.featureGroup([boundaryHaloLayer, boundaryCoreLayer]).addTo(map);
       window._worldSearchBoundaryKey = itemKey;
 
       try {
