@@ -1532,6 +1532,10 @@ class AppController {
       }
     }
 
+    if ((!this.hikeToEdit.points || this.hikeToEdit.points.length < 5) && !this.hikeToEdit.rawGpx && typeof StorageManager !== 'undefined') {
+      try { await StorageManager.ensureHikeTrackLoaded(this.hikeToEdit); } catch (e) {}
+    }
+
     const updatedGpx = GPXParser.exportToGpxString(this.hikeToEdit);
     await StorageManager.saveHike(this.hikeToEdit, updatedGpx);
 
@@ -4542,6 +4546,10 @@ class AppController {
       }
     }
 
+    if ((!this.hikeToEdit.points || this.hikeToEdit.points.length < 5) && !this.hikeToEdit.rawGpx && typeof StorageManager !== 'undefined') {
+      try { await StorageManager.ensureHikeTrackLoaded(this.hikeToEdit); } catch (e) {}
+    }
+
     const updatedGpx = GPXParser.exportToGpxString(this.hikeToEdit);
     await StorageManager.saveHike(this.hikeToEdit, updatedGpx);
 
@@ -7550,6 +7558,10 @@ class AppController {
           this.hikeToEdit.difficulty = lvlInfo.label;
         }
       }
+    }
+
+    if ((!this.hikeToEdit.points || this.hikeToEdit.points.length < 5) && !this.hikeToEdit.rawGpx && typeof StorageManager !== 'undefined') {
+      try { await StorageManager.ensureHikeTrackLoaded(this.hikeToEdit); } catch (e) {}
     }
 
     const updatedGpx = GPXParser.exportToGpxString(this.hikeToEdit);

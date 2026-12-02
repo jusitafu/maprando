@@ -17,6 +17,7 @@ class StorageManager {
   static memoryHikes = [];
   static isFileSystemSupported = typeof window !== 'undefined' && 'showDirectoryPicker' in window;
   static currentMode = 'browser';
+  static _pendingTrackLoads = new Map();
 
   static DATABASES = {
     sanaryens: {
@@ -187,7 +188,14 @@ class StorageManager {
     try {
       const activeDb = this.getActiveDatabase();
       this.memoryHikes = (this.memoryHikes || []).filter(h => !this.isFakeHike(h));
-      localStorage.setItem(activeDb.cacheKey, JSON.stringify(this.memoryHikes));
+      // Stocker uniquement les métadonnées légères dans localStorage (évite QuotaExceededError)
+      const lightHikes = this.memoryHikes.map(h => {
+        const copy = { ...h };
+        delete copy.rawGpx;
+        copy.points = [];
+        return copy;
+      });
+      localStorage.setItem(activeDb.cacheKey, JSON.stringify(lightHikes));
     } catch (e) {
       console.warn("LocalStorage save warning (Quota exceeded, relying on IndexedDB):", e);
     }
@@ -253,8 +261,23 @@ class StorageManager {
         if (idbHikes && idbHikes.length > 0) {
           for (const h of idbHikes) {
             if (h && h.name && !this.isFakeHike(h)) {
-              if (!this.memoryHikes.some(m => m.id === h.id || m.name === h.name)) {
+              const existingIdx = this.memoryHikes.findIndex(m => m.id === h.id || m.name === h.name);
+              if (existingIdx === -1) {
                 this.memoryHikes.push(h);
+              } else {
+                const cur = this.memoryHikes[existingIdx];
+                const hasCurPts = cur.points && cur.points.length >= 5;
+                const hasIdbData = (h.points && h.points.length >= 5) || !!h.rawGpx;
+                if (!hasCurPts && hasIdbData) {
+                  if (h.points && h.points.length >= 5) cur.points = h.points;
+                  if (h.rawGpx) cur.rawGpx = h.rawGpx;
+                  if (h.bounds && !cur.bounds) cur.bounds = h.bounds;
+                  if (h.startPoint && !cur.startPoint) cur.startPoint = h.startPoint;
+                  if (!cur.elevationGain && h.elevationGain) cur.elevationGain = h.elevationGain;
+                  if (!cur.elevationLoss && h.elevationLoss) cur.elevationLoss = h.elevationLoss;
+                  if (!cur.minElevation && h.minElevation) cur.minElevation = h.minElevation;
+                  if (!cur.maxElevation && h.maxElevation) cur.maxElevation = h.maxElevation;
+                }
               }
             }
           }
@@ -412,46 +435,136 @@ class StorageManager {
   }
 
   /**
-   * Ensure hike track points are loaded (Lazy Loading from Server on-demand)
+   * Hydrate un objet hike depuis son contenu XML GPX, actualise memoryHikes et persiste en IndexedDB
+   */
+  static _hydrateHikeFromGpxText(hike, gpxText) {
+    if (!hike || !gpxText || typeof GPXParser === 'undefined') return false;
+    try {
+      const parsed = GPXParser.parse(gpxText, hike.filename || 'trace.gpx');
+      if (parsed && parsed.points && parsed.points.length >= 5) {
+        hike.points = parsed.points;
+        hike.rawGpx = gpxText;
+        if (!hike.startPoint && parsed.startPoint) hike.startPoint = parsed.startPoint;
+        if (parsed.bounds) hike.bounds = parsed.bounds;
+        if (!hike.distanceKm && parsed.distanceKm) hike.distanceKm = parsed.distanceKm;
+        if (!hike.elevationGain && parsed.elevationGain) hike.elevationGain = parsed.elevationGain;
+        if (!hike.elevationLoss && parsed.elevationLoss) hike.elevationLoss = parsed.elevationLoss;
+        if (!hike.minElevation && parsed.minElevation) hike.minElevation = parsed.minElevation;
+        if (!hike.maxElevation && parsed.maxElevation) hike.maxElevation = parsed.maxElevation;
+
+        if (Array.isArray(this.memoryHikes)) {
+          const memHike = this.memoryHikes.find(m => (hike.id && m.id === hike.id) || (hike.name && m.name === hike.name));
+          if (memHike && memHike !== hike) {
+            memHike.points = hike.points;
+            memHike.rawGpx = hike.rawGpx;
+            if (hike.bounds) memHike.bounds = hike.bounds;
+            if (!memHike.startPoint && hike.startPoint) memHike.startPoint = hike.startPoint;
+          }
+        }
+
+        const targetStore = hike._dbTable || this.storeName;
+        if (this.db && targetStore && this.db.objectStoreNames.contains(targetStore)) {
+          try {
+            const tx = this.db.transaction([targetStore], 'readwrite');
+            tx.objectStore(targetStore).put(hike);
+          } catch (e) {}
+        }
+        return true;
+      }
+    } catch (e) {}
+    return false;
+  }
+
+  /**
+   * Ensure hike track points are loaded (Lazy Loading from Supabase or remote URL on-demand)
    */
   static async ensureHikeTrackLoaded(hike) {
     if (!hike) return hike;
     if (hike.points && hike.points.length >= 5) return hike;
 
-    if (hike.rawGpx) {
-      try {
-        const parsed = GPXParser.parse(hike.rawGpx, hike.filename || 'trace.gpx');
-        if (parsed.points && parsed.points.length >= 5) {
-          hike.points = parsed.points;
-          if (!hike.startPoint) hike.startPoint = parsed.startPoint;
-          if (parsed.bounds) hike.bounds = parsed.bounds;
-          return hike;
-        }
-      } catch (e) {}
+    const loadKey = hike.id || hike.name;
+    if (loadKey && this._pendingTrackLoads.has(loadKey)) {
+      return await this._pendingTrackLoads.get(loadKey);
     }
 
-    if (hike.gpxUrl) {
-      try {
-        const res = await fetch(hike.gpxUrl);
-        if (res.ok) {
-          const text = await res.text();
-          const parsed = GPXParser.parse(text, hike.filename || 'trace.gpx');
-          if (parsed.points && parsed.points.length >= 5) {
-            hike.points = parsed.points;
-            hike.rawGpx = text;
-            if (!hike.startPoint) hike.startPoint = parsed.startPoint;
-            if (parsed.bounds) hike.bounds = parsed.bounds;
-            if (!hike.elevationGain && parsed.elevationGain) hike.elevationGain = parsed.elevationGain;
-            if (!hike.elevationLoss && parsed.elevationLoss) hike.elevationLoss = parsed.elevationLoss;
-            if (!hike.minElevation && parsed.minElevation) hike.minElevation = parsed.minElevation;
-            if (!hike.maxElevation && parsed.maxElevation) hike.maxElevation = parsed.maxElevation;
+    const loader = (async () => {
+      // 1. Si le XML rawGpx est déjà en mémoire mais pas encore parsé
+      if (hike.rawGpx && this._hydrateHikeFromGpxText(hike, hike.rawGpx)) {
+        return hike;
+      }
+
+      // 2. Téléchargement unitaire à la demande de raw_gpx,gpx_url depuis Supabase
+      let remoteUrl = hike.gpxUrl || '';
+      if (hike.id) {
+        try {
+          const cfg = (typeof window !== 'undefined' && window.APP_CONFIG) ? window.APP_CONFIG : {};
+          const supaUrl = (typeof document !== 'undefined' && document.getElementById('supabase-url')?.value?.trim())
+            || (typeof localStorage !== 'undefined' && localStorage.getItem('sanary_supabase_url'))
+            || cfg.supabaseUrl
+            || '';
+          const supaKey = (typeof document !== 'undefined' && document.getElementById('supabase-key')?.value?.trim())
+            || (typeof localStorage !== 'undefined' && localStorage.getItem('sanary_supabase_key'))
+            || cfg.supabaseKey
+            || '';
+
+          if (supaUrl && supaKey) {
+            const cleanUrl = supaUrl.replace(/\/+$/, '');
+            const key = supaKey.trim();
+            const tableName = hike._dbTable || this.getActiveDatabase().tableName || 'randonnees';
+            const rowUrl = `${cleanUrl}/rest/v1/${tableName}?id=eq.${encodeURIComponent(hike.id)}&select=raw_gpx,gpx_url&limit=1`;
+            const resp = await fetch(rowUrl, {
+              method: 'GET',
+              headers: {
+                'apikey': key,
+                'Authorization': `Bearer ${key}`,
+                'Content-Type': 'application/json'
+              }
+            });
+            if (resp.ok) {
+              const rows = await resp.json();
+              const row = Array.isArray(rows) ? rows[0] : null;
+              if (row) {
+                if (row.gpx_url && !remoteUrl) {
+                  remoteUrl = row.gpx_url;
+                  hike.gpxUrl = row.gpx_url;
+                }
+                if (row.raw_gpx && this._hydrateHikeFromGpxText(hike, row.raw_gpx)) {
+                  return hike;
+                }
+              }
+            }
           }
+        } catch (e) {
+          console.warn("Échec chargement unitaire Supabase:", e);
         }
-      } catch (e) {
-        console.warn("Échec chargement trace distante à la demande:", e);
+      }
+
+      // 3. Fallback via URL publique du fichier GPX (Storage bucket ou serveur externe)
+      if ((!hike.points || hike.points.length < 5) && remoteUrl) {
+        try {
+          const res = await fetch(remoteUrl);
+          if (res.ok) {
+            const text = await res.text();
+            this._hydrateHikeFromGpxText(hike, text);
+          }
+        } catch (e) {
+          console.warn("Échec chargement trace distante à la demande:", e);
+        }
+      }
+
+      return hike;
+    })();
+
+    if (loadKey) {
+      this._pendingTrackLoads.set(loadKey, loader);
+    }
+    try {
+      return await loader;
+    } finally {
+      if (loadKey) {
+        this._pendingTrackLoads.delete(loadKey);
       }
     }
-    return hike;
   }
 
   /**
@@ -606,7 +719,7 @@ class StorageManager {
   // =========================================================================
 
   /**
-   * Fetch all hikes from Supabase Database for the target database
+   * Fetch lightweight hike metadata from Supabase Database for the target database (Lazy Loading for raw_gpx)
    */
   static async fetchFromSupabase(supabaseUrl, anonKey, specificDbId = null) {
     if (!supabaseUrl || !anonKey) {
@@ -619,35 +732,57 @@ class StorageManager {
     const tableName = targetDb.tableName || 'randonnees';
 
     const cleanUrl = supabaseUrl.replace(/\/+$/, '');
-    const apiUrl = `${cleanUrl}/rest/v1/${tableName}?select=*&order=name.asc`;
+    const key = anonKey.trim();
+    const META_COLS = 'id,name,distance_km,elevation_gain,elevation_loss,min_elevation,max_elevation,start_lat,start_lon,estimated_duration,notes,gpx_url,updated_at';
+    const PAGE_SIZE = 500;
 
-    const response = await fetch(apiUrl, {
-      method: 'GET',
-      headers: {
-        'apikey': anonKey.trim(),
-        'Authorization': `Bearer ${anonKey.trim()}`,
-        'Content-Type': 'application/json'
+    const rows = [];
+    let offset = 0;
+    while (true) {
+      const apiUrl = `${cleanUrl}/rest/v1/${tableName}?select=${META_COLS}&order=name.asc&limit=${PAGE_SIZE}&offset=${offset}`;
+      const response = await fetch(apiUrl, {
+        method: 'GET',
+        headers: {
+          'apikey': key,
+          'Authorization': `Bearer ${key}`,
+          'Content-Type': 'application/json'
+        }
+      });
+
+      // Si la table n'existe pas encore sur Supabase (ex: randonnees_sanaryens non encore créée)
+      if (response.status === 404) {
+        console.info(`Table Supabase '${tableName}' non initialisée sur le Cloud. 0 randonnées chargées pour cette base.`);
+        return 0;
       }
-    });
 
-    // Si la table n'existe pas encore sur Supabase (ex: randonnees_sanaryens non encore créée)
-    if (response.status === 404) {
-      console.info(`Table Supabase '${tableName}' non initialisée sur le Cloud. 0 randonnées chargées pour cette base.`);
-      return 0;
+      if (!response.ok) {
+        const errText = await response.text();
+        throw new Error(`Erreur Supabase (${response.status}): ${errText}`);
+      }
+
+      const batch = await response.json();
+      if (!Array.isArray(batch) || batch.length === 0) break;
+      rows.push(...batch);
+      if (batch.length < PAGE_SIZE) break;
+      offset += PAGE_SIZE;
     }
 
-    if (!response.ok) {
-      const errText = await response.text();
-      throw new Error(`Erreur Supabase (${response.status}): ${errText}`);
+    const hydratedById = new Map();
+    if (targetDbId === this.getActiveDatabaseId() && Array.isArray(this.memoryHikes)) {
+      for (const existing of this.memoryHikes) {
+        if (existing && existing.id && existing.points && existing.points.length >= 5) {
+          hydratedById.set(existing.id, existing);
+        }
+      }
     }
-
-    const rows = await response.json();
-    if (!Array.isArray(rows)) return 0;
 
     let count = 0;
     const cloudHikes = [];
     for (const row of rows) {
-      let hike = {
+      const ibpCalc = (typeof GPXParser !== 'undefined')
+        ? GPXParser.calculateIBP({ distanceKm: Number(row.distance_km || 0), elevationGain: Number(row.elevation_gain || 0), notes: row.notes || '', name: row.name })
+        : null;
+      const hike = {
         id: row.id,
         name: row.name,
         distanceKm: Number(row.distance_km || 0),
@@ -658,25 +793,23 @@ class StorageManager {
         estimatedDuration: row.estimated_duration || '3h00',
         notes: row.notes || '',
         gpxUrl: row.gpx_url || '',
+        updatedAt: row.updated_at || null,
+        _dbTable: tableName,
         filename: (row.name || 'rando').replace(/[\\/:*?"<>|]/g, '_') + '.gpx',
         startPoint: (row.start_lat && row.start_lon) ? { lat: Number(row.start_lat), lon: Number(row.start_lon) } : null,
-        rawGpx: row.raw_gpx || null,
+        rawGpx: null,
         points: [],
-        ibp: (typeof GPXParser !== 'undefined') ? GPXParser.calculateIBP({ distanceKm: Number(row.distance_km || 0), elevationGain: Number(row.elevation_gain || 0), notes: row.notes || '', name: row.name }) : null,
-        ibpLevel: (typeof GPXParser !== 'undefined') ? GPXParser.getIBPLevel(GPXParser.calculateIBP({ distanceKm: Number(row.distance_km || 0), elevationGain: Number(row.elevation_gain || 0), notes: row.notes || '', name: row.name })).level : null
+        ibp: ibpCalc,
+        ibpLevel: (ibpCalc !== null && typeof GPXParser !== 'undefined') ? GPXParser.getIBPLevel(ibpCalc).level : null
       };
 
       if (this.isFakeHike(hike)) continue;
 
-      if (hike.rawGpx && typeof GPXParser !== 'undefined') {
-        try {
-          const parsed = GPXParser.parse(hike.rawGpx, hike.filename);
-          if (parsed.points && parsed.points.length >= 5) {
-            hike.points = parsed.points;
-            if (!hike.startPoint) hike.startPoint = parsed.startPoint;
-            if (parsed.bounds) hike.bounds = parsed.bounds;
-          }
-        } catch (e) {}
+      const prev = hydratedById.get(row.id);
+      if (prev && (!prev.updatedAt || !hike.updatedAt || prev.updatedAt === hike.updatedAt)) {
+        hike.points = prev.points;
+        if (prev.rawGpx) hike.rawGpx = prev.rawGpx;
+        if (prev.bounds) hike.bounds = prev.bounds;
       }
 
       cloudHikes.push(hike);
@@ -721,6 +854,9 @@ class StorageManager {
     const activeDb = this.getActiveDatabase();
     const tableName = activeDb.tableName || 'randonnees';
 
+    if (!hike.rawGpx && (!hike.points || hike.points.length < 5)) {
+      await this.ensureHikeTrackLoaded(hike);
+    }
     const gpxText = hike.rawGpx || GPXParser.exportToGpxString(hike);
     const cleanFileName = (hike.id || 'rando') + '_' + (hike.name || 'trace').replace(/[\\/:*?"<>|]/g, '_').toLowerCase() + '.gpx';
 

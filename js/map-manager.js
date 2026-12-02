@@ -2352,11 +2352,17 @@ class MapManager {
 
     if (!hike) return;
 
-    if ((!hike.points || hike.points.length < 5) && typeof StorageManager !== 'undefined') {
+    this._trackDisplaySeq = (this._trackDisplaySeq || 0) + 1;
+    const reqSeq = this._trackDisplaySeq;
+    const wasLazy = !hike.points || hike.points.length < 5;
+
+    if (wasLazy && typeof StorageManager !== 'undefined') {
 
       await StorageManager.ensureHikeTrackLoaded(hike);
 
     }
+
+    if (reqSeq !== this._trackDisplaySeq) return;
 
     if (!hike.points || hike.points.length < 5) {
 
@@ -2421,6 +2427,16 @@ class MapManager {
       lineJoin: 'round',
       interactive: true
     }).addTo(this.trackLayer);
+
+    if (wasLazy && isSelected && this.selectedHike && this.selectedHike.id === hike.id) {
+      try {
+        this._isProgrammaticZoom = true;
+        const bounds = L.latLngBounds(latLngs);
+        if (bounds && bounds.isValid()) {
+          this.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 15, animate: true, duration: 0.3 });
+        }
+      } catch (e) {}
+    }
 
     // Assurer que le tracé a ses distances cumulées calculées pour le profil altimétrique
     if (hike.points && hike.points.length > 0 && typeof hike.points[0].dist === 'undefined') {

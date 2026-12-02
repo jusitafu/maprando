@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.18';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.19';
   window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.19',
+      date: '02/12/2026',
+      builds: 'v268',
+      title: 'Chargement paresseux (Lazy Loading) GPX & restauration des 295 randonnées Base JLDApps',
+      details: 'Synchronisation allégée par métadonnées seules (~106 Ko en ~0,75 s au lieu de télécharger les 159 Mo de XML GPX en bloc, éliminant l\'erreur timeout HTTP 500 sur Supabase), couplée au téléchargement à la demande du tracé GPX complet au clic/sélection avec mise en cache IndexedDB et stockage localStorage allégé.'
+    },
     {
       version: 'α3.18',
       date: '02/12/2026',
