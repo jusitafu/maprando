@@ -255,6 +255,7 @@ def sync_and_protect(commit_msg):
 
     # 7. Git Add, Commit et Push sur les deux dépôts
     track_patterns = ["index.html", "images", "audio", "docs", "js", "css", "Mode_d_emploi_RandoFinder.pdf", "Legende_IGN_Top25.pdf", "legende-carte-ign-a-imprimer.pdf", "generate_exhaustive_pdf_manual.py", "deploy_and_protect_all.py", "acronyms_data.py"]
+    push_errors = []
     for repo_name, repo_dir in [("maprando", MAPRANDO_DIR), ("randofinder_update", RANDOFINDER_DIR)]:
         print(f"\n📦 Git déploiement pour {repo_name}...")
         for pattern in track_patterns:
@@ -262,7 +263,7 @@ def sync_and_protect(commit_msg):
             if os.path.exists(target_p):
                 subprocess.run([GIT_EXE, '-C', repo_dir, 'add', pattern], check=True)
         
-        status_res = subprocess.run([GIT_EXE, '-C', repo_dir, 'status', '--porcelain'], capture_output=True, text=True, check=True)
+        status_res = subprocess.run([GIT_EXE, '-C', repo_dir, 'status', '--porcelain'], capture_output=True, text=True, encoding='utf-8', errors='replace', check=True)
         if status_res.stdout.strip():
             subprocess.run([GIT_EXE, '-C', repo_dir, 'commit', '-m', commit_msg], check=True)
             print(f"✓ Commit créé dans {repo_name}")
@@ -270,11 +271,17 @@ def sync_and_protect(commit_msg):
             print(f"ℹ️ Aucun changement à committer dans {repo_name}")
 
         print(f"🚀 Push vers origin main ({repo_name})...")
-        push_res = subprocess.run([GIT_EXE, '-C', repo_dir, 'push', 'origin', 'main'], capture_output=True, text=True)
+        push_res = subprocess.run([GIT_EXE, '-c', 'http.sslBackend=openssl', '-C', repo_dir, 'push', 'origin', 'main'], capture_output=True, text=True, encoding='utf-8', errors='replace')
         if push_res.returncode == 0:
             print(f"✓ Push réussi pour {repo_name}")
         else:
-            print(f"❌ Erreur lors du push {repo_name}: {push_res.stderr}")
+            err_msg = (push_res.stderr or push_res.stdout or "").strip()
+            print(f"❌ Erreur lors du push {repo_name}: {err_msg}")
+            push_errors.append((repo_name, err_msg))
+
+    if push_errors:
+        print("\n❌ ÉCHEC DU DÉPLOIEMENT DISTANT : un ou plusieurs push GitHub ont échoué !")
+        sys.exit(1)
 
     print("\n" + "=" * 70)
     print("✅ OPÉRATION TERMINÉE : BATTERIE DE TESTS VALIDÉE & CODE DÉPLOYÉ SUR LES 2 DÉPÔTS")
