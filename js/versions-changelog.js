@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.21';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.22';
   window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.22',
+      date: '02/12/2026',
+      builds: 'v271',
+      title: 'Affichage de la superficie de la ville dans la fiche de recherche',
+      details: 'Affichage automatique de la superficie exacte (en km², ou km² + hectares sous 1 km²) dans la fiche popup d\'une ville/commune recherchée, juste au-dessus du bouton d\'affichage du territoire : valeur officielle IGN en France (geo.api.gouv.fr) et calcul géodésique sphérique à partir du contour OpenStreetMap dans le monde, avec mise en cache partagée pour un affichage instantané du contour.'
+    },
     {
       version: 'α3.21',
       date: '02/12/2026',

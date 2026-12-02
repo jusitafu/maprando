@@ -501,7 +501,7 @@
             const isCityAdmin = this.isCityOrAdminArea(item);
             const itemKey = `${item.osmType || 'pt'}:${item.osmId || `${Number(item.lat).toFixed(5)},${Number(item.lon).toFixed(5)}`}`;
             const toggleBtnHtml = isCityAdmin
-              ? `<div style="margin-top:8px;padding-top:7px;border-top:1px solid #e2e8f0;"><button type="button" id="btn-toggle-city-boundary" style="width:100%;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">🗺️ Afficher le territoire (grisé)</button></div>`
+              ? `<div style="margin-top:8px;padding-top:7px;border-top:1px solid #e2e8f0;"><div id="city-boundary-area-line" style="font-size:11.5px;color:#334155;font-weight:700;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between;gap:6px;"><span>📐 Superficie</span><span id="city-boundary-area-value" style="color:#64748b;font-weight:700;">Calcul…</span></div><button type="button" id="btn-toggle-city-boundary" style="width:100%;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">🗺️ Afficher le territoire (grisé)</button></div>`
               : '';
             const popupHtml = `<div style="min-width:190px;max-width:260px;"><div style="font-weight:800;font-size:13px;color:#0f172a;">${esc(item.title)}</div><div style="font-size:11px;color:#64748b;margin-top:2px;line-height:1.35;">${esc(item.subtitle)}</div>${toggleBtnHtml}</div>`;
 
@@ -512,16 +512,20 @@
               marker.on('popupopen', (ev) => {
                 const popupEl = ev && ev.popup && typeof ev.popup.getElement === 'function' ? ev.popup.getElement() : null;
                 const btn = popupEl ? popupEl.querySelector('#btn-toggle-city-boundary') : document.getElementById('btn-toggle-city-boundary');
-                if (!btn) return;
-                const isOn = !!(window._worldSearchBoundaryLayer && window._worldSearchBoundaryKey === itemKey);
-                this._syncBoundaryButtonUi(btn, isOn, false);
-                btn.onclick = (clickEv) => {
-                  if (clickEv) {
-                    clickEv.preventDefault();
-                    clickEv.stopPropagation();
-                  }
-                  this.toggleWorldSearchBoundary(item, itemKey, marker, map, btn);
-                };
+                const areaLine = popupEl ? popupEl.querySelector('#city-boundary-area-line') : document.getElementById('city-boundary-area-line');
+                const areaVal = popupEl ? popupEl.querySelector('#city-boundary-area-value') : document.getElementById('city-boundary-area-value');
+                if (btn) {
+                  const isOn = !!(window._worldSearchBoundaryLayer && window._worldSearchBoundaryKey === itemKey);
+                  this._syncBoundaryButtonUi(btn, isOn, false);
+                  btn.onclick = (clickEv) => {
+                    if (clickEv) {
+                      clickEv.preventDefault();
+                      clickEv.stopPropagation();
+                    }
+                    this.toggleWorldSearchBoundary(item, itemKey, marker, map, btn);
+                  };
+                }
+                this._populateCityAreaInPopup(item, marker, areaLine, areaVal);
               });
             }
 
@@ -574,80 +578,215 @@
       }
     }
 
-    async fetchCityBoundaryGeoJson(item) {
+    _getBoundaryCacheKey(item) {
+      if (!item) return '';
+      return item.osmId
+        ? `${item.osmType || 'osm'}:${item.osmId}`
+        : `${Number(item.lat).toFixed(5)},${Number(item.lon).toFixed(5)}:${item.title || ''}`;
+    }
+
+    /**
+     * Calcule l'aire géodésique sphérique exacte (km²) d'un GeoJSON Polygon / MultiPolygon
+     */
+    computeGeoJsonAreaKm2(geojson) {
+      if (!geojson || !Array.isArray(geojson.coordinates)) return null;
+      const R = 6378137.0;
+      const rad = Math.PI / 180.0;
+      const ringAreaM2 = (ring) => {
+        if (!Array.isArray(ring) || ring.length < 3) return 0;
+        let pts = ring;
+        if (pts.length > 3 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) {
+          pts = pts.slice(0, -1);
+        }
+        const n = pts.length;
+        if (n < 3) return 0;
+        let total = 0;
+        for (let i = 0; i < n; i++) {
+          const p1 = pts[(i - 1 + n) % n];
+          const p2 = pts[i];
+          const p3 = pts[(i + 1) % n];
+          total += (Number(p3[0]) * rad - Number(p1[0]) * rad) * Math.sin(Number(p2[1]) * rad);
+        }
+        return Math.abs(total * R * R / 2.0);
+      };
+      const polyAreaM2 = (rings) => {
+        if (!Array.isArray(rings) || rings.length === 0) return 0;
+        let a = ringAreaM2(rings[0]);
+        for (let i = 1; i < rings.length; i++) {
+          a -= ringAreaM2(rings[i]);
+        }
+        return Math.max(0, a);
+      };
+      let m2 = 0;
+      if (geojson.type === 'Polygon') {
+        m2 = polyAreaM2(geojson.coordinates);
+      } else if (geojson.type === 'MultiPolygon') {
+        for (const poly of geojson.coordinates) {
+          m2 += polyAreaM2(poly);
+        }
+      }
+      const km2 = m2 / 1e6;
+      return (isFinite(km2) && km2 > 0) ? km2 : null;
+    }
+
+    /**
+     * Formate une superficie en km² (et hectares sous 1 km²)
+     */
+    formatAreaKm2(areaKm2) {
+      if (typeof areaKm2 !== 'number' || !isFinite(areaKm2) || areaKm2 <= 0) return '';
+      if (areaKm2 < 1) {
+        const kmStr = areaKm2.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+        const haStr = Math.round(areaKm2 * 100).toLocaleString('fr-FR');
+        return `${kmStr} km² (${haStr} ha)`;
+      }
+      if (areaKm2 < 100) {
+        return `${areaKm2.toLocaleString('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} km²`;
+      }
+      if (areaKm2 < 1000) {
+        return `${areaKm2.toLocaleString('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 })} km²`;
+      }
+      return `${Math.round(areaKm2).toLocaleString('fr-FR')} km²`;
+    }
+
+    async fetchCityBoundaryData(item) {
       if (!item) return null;
       if (!window._worldSearchBoundaryCache) {
         window._worldSearchBoundaryCache = new Map();
       }
-      const cacheKey = item.osmId
-        ? `${item.osmType || 'osm'}:${item.osmId}`
-        : `${Number(item.lat).toFixed(5)},${Number(item.lon).toFixed(5)}:${item.title || ''}`;
+      if (!window._worldSearchBoundaryPending) {
+        window._worldSearchBoundaryPending = new Map();
+      }
+      const cacheKey = this._getBoundaryCacheKey(item);
       if (window._worldSearchBoundaryCache.has(cacheKey)) {
-        return window._worldSearchBoundaryCache.get(cacheKey);
+        const cached = window._worldSearchBoundaryCache.get(cacheKey);
+        if (cached && cached.geojson) return cached;
+        if (cached && cached.type) {
+          const normalized = { geojson: cached, areaKm2: this.computeGeoJsonAreaKm2(cached) };
+          window._worldSearchBoundaryCache.set(cacheKey, normalized);
+          return normalized;
+        }
+      }
+      if (window._worldSearchBoundaryPending.has(cacheKey)) {
+        return window._worldSearchBoundaryPending.get(cacheKey);
       }
 
       const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
       const isPolyGeo = (g) => g && (g.type === 'Polygon' || g.type === 'MultiPolygon') && Array.isArray(g.coordinates);
-      let geojson = null;
 
-      // 1. En France (hors départements/régions/pays) : contour officiel exact via geo.api.gouv.fr
-      const addrType = (item.addressType || item.osmTypeVal || '').toLowerCase();
-      const inFranceBbox = item.lat >= 41.0 && item.lat <= 51.5 && item.lon >= -5.5 && item.lon <= 10.0;
-      const isFrenchCommuneCandidate =
-        (item.countryCode === 'fr' || (!item.countryCode && inFranceBbox)) &&
-        !['county', 'state', 'region', 'department', 'country'].includes(addrType);
+      const loadPromise = (async () => {
+        let geojson = null;
+        let areaKm2 = null;
 
-      if (isFrenchCommuneCandidate) {
-        try {
-          const gUrl = `https://geo.api.gouv.fr/communes?lat=${Number(item.lat).toFixed(6)}&lon=${Number(item.lon).toFixed(6)}&fields=nom,code,contour`;
-          const gResp = await fetch(gUrl, { headers: { 'Accept': 'application/json' } });
-          if (gResp.ok) {
-            const gData = await gResp.json();
-            if (Array.isArray(gData) && gData.length > 0 && isPolyGeo(gData[0].contour)) {
-              const nomNorm = norm(gData[0].nom);
-              const titleNorm = norm(item.title);
-              if (nomNorm && (titleNorm === nomNorm || titleNorm.startsWith(nomNorm) || nomNorm.startsWith(titleNorm) || titleNorm.includes(nomNorm))) {
-                geojson = gData[0].contour;
+        // 1. En France (hors départements/régions/pays) : contour et superficie officielle IGN via geo.api.gouv.fr
+        const addrType = (item.addressType || item.osmTypeVal || '').toLowerCase();
+        const inFranceBbox = item.lat >= 41.0 && item.lat <= 51.5 && item.lon >= -5.5 && item.lon <= 10.0;
+        const isFrenchCommuneCandidate =
+          (item.countryCode === 'fr' || (!item.countryCode && inFranceBbox)) &&
+          !['county', 'state', 'region', 'department', 'country'].includes(addrType);
+
+        if (isFrenchCommuneCandidate) {
+          try {
+            const gUrl = `https://geo.api.gouv.fr/communes?lat=${Number(item.lat).toFixed(6)}&lon=${Number(item.lon).toFixed(6)}&fields=nom,code,surface,contour`;
+            const gResp = await fetch(gUrl, { headers: { 'Accept': 'application/json' } });
+            if (gResp.ok) {
+              const gData = await gResp.json();
+              if (Array.isArray(gData) && gData.length > 0 && isPolyGeo(gData[0].contour)) {
+                const nomNorm = norm(gData[0].nom);
+                const titleNorm = norm(item.title);
+                if (nomNorm && (titleNorm === nomNorm || titleNorm.startsWith(nomNorm) || nomNorm.startsWith(titleNorm) || titleNorm.includes(nomNorm))) {
+                  geojson = gData[0].contour;
+                  if (typeof gData[0].surface === 'number' && gData[0].surface > 0) {
+                    areaKm2 = gData[0].surface / 100;
+                  }
+                }
               }
             }
-          }
-        } catch (e) {}
-      }
+          } catch (e) {}
+        }
 
-      // 2. À l'étranger (ou départements/régions) : lookup direct OSM via Nominatim polygon_geojson=1
-      if (!geojson && item.osmId && (item.osmType === 'relation' || item.osmType === 'way')) {
-        try {
-          const prefix = item.osmType === 'relation' ? 'R' : 'W';
-          const lUrl = `https://nominatim.openstreetmap.org/lookup?osm_ids=${prefix}${item.osmId}&format=json&polygon_geojson=1`;
-          const lResp = await fetch(lUrl, { headers: { 'Accept-Language': 'fr,en' } });
-          if (lResp.ok) {
-            const lData = await lResp.json();
-            if (Array.isArray(lData) && lData.length > 0 && isPolyGeo(lData[0].geojson)) {
-              geojson = lData[0].geojson;
+        // 2. À l'étranger (ou départements/régions) : lookup direct OSM via Nominatim polygon_geojson=1
+        if (!geojson && item.osmId && (item.osmType === 'relation' || item.osmType === 'way')) {
+          try {
+            const prefix = item.osmType === 'relation' ? 'R' : 'W';
+            const lUrl = `https://nominatim.openstreetmap.org/lookup?osm_ids=${prefix}${item.osmId}&format=json&polygon_geojson=1`;
+            const lResp = await fetch(lUrl, { headers: { 'Accept-Language': 'fr,en' } });
+            if (lResp.ok) {
+              const lData = await lResp.json();
+              if (Array.isArray(lData) && lData.length > 0 && isPolyGeo(lData[0].geojson)) {
+                geojson = lData[0].geojson;
+              }
             }
-          }
-        } catch (e) {}
-      }
+          } catch (e) {}
+        }
 
-      // 3. Fallback ultime : recherche Nominatim avec polygon_geojson=1
-      if (!geojson) {
-        try {
-          const sUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(item.subtitle || item.title)}&polygon_geojson=1&limit=3`;
-          const sResp = await fetch(sUrl, { headers: { 'Accept-Language': 'fr,en' } });
-          if (sResp.ok) {
-            const sData = await sResp.json();
-            if (Array.isArray(sData)) {
-              const hit = sData.find(d => isPolyGeo(d.geojson));
-              if (hit) geojson = hit.geojson;
+        // 3. Fallback ultime : recherche Nominatim avec polygon_geojson=1
+        if (!geojson) {
+          try {
+            const sUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(item.subtitle || item.title)}&polygon_geojson=1&limit=3`;
+            const sResp = await fetch(sUrl, { headers: { 'Accept-Language': 'fr,en' } });
+            if (sResp.ok) {
+              const sData = await sResp.json();
+              if (Array.isArray(sData)) {
+                const hit = sData.find(d => isPolyGeo(d.geojson));
+                if (hit) geojson = hit.geojson;
+              }
             }
-          }
-        } catch (e) {}
+          } catch (e) {}
+        }
+
+        if (!(areaKm2 > 0) && geojson) {
+          areaKm2 = this.computeGeoJsonAreaKm2(geojson);
+        }
+
+        if (geojson) {
+          const entry = { geojson, areaKm2 };
+          window._worldSearchBoundaryCache.set(cacheKey, entry);
+          return entry;
+        }
+        return null;
+      })();
+
+      window._worldSearchBoundaryPending.set(cacheKey, loadPromise);
+      try {
+        return await loadPromise;
+      } finally {
+        window._worldSearchBoundaryPending.delete(cacheKey);
+      }
+    }
+
+    async fetchCityBoundaryGeoJson(item) {
+      const data = await this.fetchCityBoundaryData(item);
+      return data ? data.geojson : null;
+    }
+
+    async _populateCityAreaInPopup(item, markerRef, areaLineEl, areaValEl) {
+      if (!item || !areaLineEl || !areaValEl) return;
+      const cacheKey = this._getBoundaryCacheKey(item);
+      if (window._worldSearchBoundaryCache && window._worldSearchBoundaryCache.has(cacheKey)) {
+        const cached = window._worldSearchBoundaryCache.get(cacheKey);
+        const areaKm2 = (cached && typeof cached.areaKm2 === 'number')
+          ? cached.areaKm2
+          : (cached && cached.geojson ? this.computeGeoJsonAreaKm2(cached.geojson) : (cached && cached.type ? this.computeGeoJsonAreaKm2(cached) : null));
+        if (areaKm2 > 0) {
+          areaLineEl.style.display = 'flex';
+          areaValEl.textContent = this.formatAreaKm2(areaKm2);
+          areaValEl.style.color = '#0f172a';
+          return;
+        }
       }
 
-      if (geojson) {
-        window._worldSearchBoundaryCache.set(cacheKey, geojson);
+      areaValEl.textContent = 'Calcul…';
+      areaValEl.style.color = '#64748b';
+      const data = await this.fetchCityBoundaryData(item);
+
+      if (window._worldSearchMarker !== markerRef || !areaLineEl.isConnected) return;
+      if (data && data.areaKm2 > 0) {
+        areaLineEl.style.display = 'flex';
+        areaValEl.textContent = this.formatAreaKm2(data.areaKm2);
+        areaValEl.style.color = '#0f172a';
+      } else {
+        areaLineEl.style.display = 'none';
       }
-      return geojson;
     }
 
     async toggleWorldSearchBoundary(item, itemKey, markerRef, map, btnEl) {
@@ -660,7 +799,8 @@
       }
 
       this._syncBoundaryButtonUi(btnEl, false, true);
-      const geojson = await this.fetchCityBoundaryGeoJson(item);
+      const data = await this.fetchCityBoundaryData(item);
+      const geojson = data ? data.geojson : null;
 
       if (markerRef && window._worldSearchMarker !== markerRef) {
         return;
