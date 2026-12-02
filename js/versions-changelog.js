@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.19';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.20';
   window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.20',
+      date: '02/12/2026',
+      builds: 'v269',
+      title: 'Affichage du territoire en grisé translucide lors d\'une recherche de ville',
+      details: 'Ajout d\'un bouton bascule dans la popup d\'information après recherche d\'une ville, commune ou zone administrative (« Afficher / Masquer le territoire (grisé) ») : trace la limite officielle exacte en France (geo.api.gouv.fr) et dans le monde (OpenStreetMap Nominatim) sans gêner les clics sur la carte ni l\'affichage des traces.'
+    },
     {
       version: 'α3.19',
       date: '02/12/2026',

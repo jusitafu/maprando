@@ -370,7 +370,13 @@
               bbox: d.boundingbox ? [
                 [parseFloat(d.boundingbox[0]), parseFloat(d.boundingbox[2])],
                 [parseFloat(d.boundingbox[1]), parseFloat(d.boundingbox[3])]
-              ] : null
+              ] : null,
+              osmType: d.osm_type,
+              osmId: d.osm_id,
+              osmClass: d.class,
+              osmTypeVal: d.type,
+              addressType: d.addresstype,
+              countryCode: (d.address && d.address.country_code ? d.address.country_code : '').toLowerCase()
             }));
           }
         }
@@ -391,6 +397,7 @@
                 const name = props.name || props.street || query;
                 const details = [props.city, props.state, props.country].filter(Boolean).join(', ');
                 const coords = f.geometry && f.geometry.coordinates; // [lon, lat]
+                const osmTypeMap = { R: 'relation', W: 'way', N: 'node' };
                 return {
                   title: name,
                   subtitle: details ? `${name}, ${details}` : name,
@@ -399,7 +406,13 @@
                   bbox: f.bbox ? [
                     [f.bbox[1], f.bbox[0]],
                     [f.bbox[3], f.bbox[2]]
-                  ] : null
+                  ] : null,
+                  osmType: osmTypeMap[props.osm_type] || props.osm_type,
+                  osmId: props.osm_id,
+                  osmClass: props.osm_key,
+                  osmTypeVal: props.osm_value,
+                  addressType: props.type,
+                  countryCode: (props.countrycode || '').toLowerCase()
                 };
               }).filter(it => it.lat && it.lon);
             }
@@ -471,6 +484,7 @@
               WaterwayManager.displayWaterway(item, map);
               return;
             }
+            this.clearWorldSearchBoundary(map);
             if (item.bbox) {
               map.fitBounds(item.bbox, { maxZoom: 15, padding: [30, 30] });
             } else {
@@ -479,14 +493,209 @@
             if (window._worldSearchMarker) {
               map.removeLayer(window._worldSearchMarker);
             }
-            window._worldSearchMarker = L.marker([item.lat, item.lon])
-              .addTo(map)
-              .bindPopup(`<b>${item.title}</b><br><span style="font-size:11px;color:#64748b;">${item.subtitle}</span>`)
-              .openPopup();
+            const esc = (s) => String(s || '')
+              .replace(/&/g, '&amp;')
+              .replace(/</g, '&lt;')
+              .replace(/>/g, '&gt;')
+              .replace(/"/g, '&quot;');
+            const isCityAdmin = this.isCityOrAdminArea(item);
+            const itemKey = `${item.osmType || 'pt'}:${item.osmId || `${Number(item.lat).toFixed(5)},${Number(item.lon).toFixed(5)}`}`;
+            const toggleBtnHtml = isCityAdmin
+              ? `<div style="margin-top:8px;padding-top:7px;border-top:1px solid #e2e8f0;"><button type="button" id="btn-toggle-city-boundary" style="width:100%;padding:6px 10px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;color:#1e293b;font-size:11.5px;font-weight:700;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;">🗺️ Afficher le territoire (grisé)</button></div>`
+              : '';
+            const popupHtml = `<div style="min-width:190px;max-width:260px;"><div style="font-weight:800;font-size:13px;color:#0f172a;">${esc(item.title)}</div><div style="font-size:11px;color:#64748b;margin-top:2px;line-height:1.35;">${esc(item.subtitle)}</div>${toggleBtnHtml}</div>`;
+
+            const marker = L.marker([item.lat, item.lon]).addTo(map).bindPopup(popupHtml);
+            window._worldSearchMarker = marker;
+
+            if (isCityAdmin) {
+              marker.on('popupopen', (ev) => {
+                const popupEl = ev && ev.popup && typeof ev.popup.getElement === 'function' ? ev.popup.getElement() : null;
+                const btn = popupEl ? popupEl.querySelector('#btn-toggle-city-boundary') : document.getElementById('btn-toggle-city-boundary');
+                if (!btn) return;
+                const isOn = !!(window._worldSearchBoundaryLayer && window._worldSearchBoundaryKey === itemKey);
+                this._syncBoundaryButtonUi(btn, isOn, false);
+                btn.onclick = (clickEv) => {
+                  if (clickEv) {
+                    clickEv.preventDefault();
+                    clickEv.stopPropagation();
+                  }
+                  this.toggleWorldSearchBoundary(item, itemKey, marker, map, btn);
+                };
+              });
+            }
+
+            marker.openPopup();
           }
         });
         results.appendChild(div);
       });
+    }
+
+    isCityOrAdminArea(item) {
+      if (!item || item.isWaterway) return false;
+      if (item.osmClass === 'boundary') return true;
+      const t = (item.addressType || item.osmTypeVal || '').toLowerCase();
+      const adminTypes = ['city', 'town', 'village', 'municipality', 'hamlet', 'borough', 'suburb', 'county', 'state', 'region', 'department', 'country', 'locality'];
+      if (adminTypes.includes(t)) return true;
+      if (item.osmType === 'relation' && !!item.bbox) return true;
+      return false;
+    }
+
+    clearWorldSearchBoundary(map) {
+      const targetMap = map || (window.MapManagerInstance && window.MapManagerInstance.map);
+      if (window._worldSearchBoundaryLayer && targetMap) {
+        try { targetMap.removeLayer(window._worldSearchBoundaryLayer); } catch (e) {}
+      }
+      window._worldSearchBoundaryLayer = null;
+      window._worldSearchBoundaryKey = null;
+    }
+
+    _syncBoundaryButtonUi(btnEl, isOn, isLoading) {
+      if (!btnEl) return;
+      if (isLoading) {
+        btnEl.disabled = true;
+        btnEl.textContent = '⏳ Chargement du contour...';
+        btnEl.style.background = '#f1f5f9';
+        btnEl.style.color = '#475569';
+        btnEl.style.borderColor = '#cbd5e1';
+      } else if (isOn) {
+        btnEl.disabled = false;
+        btnEl.textContent = '✅ Masquer le territoire';
+        btnEl.style.background = '#334155';
+        btnEl.style.color = '#ffffff';
+        btnEl.style.borderColor = '#1e293b';
+      } else {
+        btnEl.disabled = false;
+        btnEl.textContent = '🗺️ Afficher le territoire (grisé)';
+        btnEl.style.background = '#f8fafc';
+        btnEl.style.color = '#1e293b';
+        btnEl.style.borderColor = '#cbd5e1';
+      }
+    }
+
+    async fetchCityBoundaryGeoJson(item) {
+      if (!item) return null;
+      if (!window._worldSearchBoundaryCache) {
+        window._worldSearchBoundaryCache = new Map();
+      }
+      const cacheKey = item.osmId
+        ? `${item.osmType || 'osm'}:${item.osmId}`
+        : `${Number(item.lat).toFixed(5)},${Number(item.lon).toFixed(5)}:${item.title || ''}`;
+      if (window._worldSearchBoundaryCache.has(cacheKey)) {
+        return window._worldSearchBoundaryCache.get(cacheKey);
+      }
+
+      const norm = (s) => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+      const isPolyGeo = (g) => g && (g.type === 'Polygon' || g.type === 'MultiPolygon') && Array.isArray(g.coordinates);
+      let geojson = null;
+
+      // 1. En France (hors départements/régions/pays) : contour officiel exact via geo.api.gouv.fr
+      const addrType = (item.addressType || item.osmTypeVal || '').toLowerCase();
+      const inFranceBbox = item.lat >= 41.0 && item.lat <= 51.5 && item.lon >= -5.5 && item.lon <= 10.0;
+      const isFrenchCommuneCandidate =
+        (item.countryCode === 'fr' || (!item.countryCode && inFranceBbox)) &&
+        !['county', 'state', 'region', 'department', 'country'].includes(addrType);
+
+      if (isFrenchCommuneCandidate) {
+        try {
+          const gUrl = `https://geo.api.gouv.fr/communes?lat=${Number(item.lat).toFixed(6)}&lon=${Number(item.lon).toFixed(6)}&fields=nom,code,contour`;
+          const gResp = await fetch(gUrl, { headers: { 'Accept': 'application/json' } });
+          if (gResp.ok) {
+            const gData = await gResp.json();
+            if (Array.isArray(gData) && gData.length > 0 && isPolyGeo(gData[0].contour)) {
+              const nomNorm = norm(gData[0].nom);
+              const titleNorm = norm(item.title);
+              if (nomNorm && (titleNorm === nomNorm || titleNorm.startsWith(nomNorm) || nomNorm.startsWith(titleNorm) || titleNorm.includes(nomNorm))) {
+                geojson = gData[0].contour;
+              }
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 2. À l'étranger (ou départements/régions) : lookup direct OSM via Nominatim polygon_geojson=1
+      if (!geojson && item.osmId && (item.osmType === 'relation' || item.osmType === 'way')) {
+        try {
+          const prefix = item.osmType === 'relation' ? 'R' : 'W';
+          const lUrl = `https://nominatim.openstreetmap.org/lookup?osm_ids=${prefix}${item.osmId}&format=json&polygon_geojson=1`;
+          const lResp = await fetch(lUrl, { headers: { 'Accept-Language': 'fr,en' } });
+          if (lResp.ok) {
+            const lData = await lResp.json();
+            if (Array.isArray(lData) && lData.length > 0 && isPolyGeo(lData[0].geojson)) {
+              geojson = lData[0].geojson;
+            }
+          }
+        } catch (e) {}
+      }
+
+      // 3. Fallback ultime : recherche Nominatim avec polygon_geojson=1
+      if (!geojson) {
+        try {
+          const sUrl = `https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(item.subtitle || item.title)}&polygon_geojson=1&limit=3`;
+          const sResp = await fetch(sUrl, { headers: { 'Accept-Language': 'fr,en' } });
+          if (sResp.ok) {
+            const sData = await sResp.json();
+            if (Array.isArray(sData)) {
+              const hit = sData.find(d => isPolyGeo(d.geojson));
+              if (hit) geojson = hit.geojson;
+            }
+          }
+        } catch (e) {}
+      }
+
+      if (geojson) {
+        window._worldSearchBoundaryCache.set(cacheKey, geojson);
+      }
+      return geojson;
+    }
+
+    async toggleWorldSearchBoundary(item, itemKey, markerRef, map, btnEl) {
+      if (!map || !item) return;
+
+      if (window._worldSearchBoundaryLayer && window._worldSearchBoundaryKey === itemKey) {
+        this.clearWorldSearchBoundary(map);
+        this._syncBoundaryButtonUi(btnEl, false, false);
+        return;
+      }
+
+      this._syncBoundaryButtonUi(btnEl, false, true);
+      const geojson = await this.fetchCityBoundaryGeoJson(item);
+
+      if (markerRef && window._worldSearchMarker !== markerRef) {
+        return;
+      }
+
+      if (!geojson) {
+        this._syncBoundaryButtonUi(btnEl, false, false);
+        if (window.App && typeof window.App.showToast === 'function') {
+          window.App.showToast('Contour géographique indisponible pour ce lieu.', 'info');
+        }
+        return;
+      }
+
+      this.clearWorldSearchBoundary(map);
+      window._worldSearchBoundaryLayer = L.geoJSON(geojson, {
+        interactive: false,
+        style: {
+          color: '#334155',
+          weight: 2.5,
+          opacity: 0.9,
+          dashArray: '6, 4',
+          fillColor: '#475569',
+          fillOpacity: 0.28
+        }
+      }).addTo(map);
+      window._worldSearchBoundaryKey = itemKey;
+
+      try {
+        const b = window._worldSearchBoundaryLayer.getBounds();
+        if (b && b.isValid()) {
+          map.fitBounds(b, { padding: [30, 30], maxZoom: 15 });
+        }
+      } catch (e) {}
+
+      this._syncBoundaryButtonUi(btnEl, true, false);
     }
 
     bindDomButtons() {
@@ -2300,6 +2509,10 @@
       if (window._worldSearchCircle) {
         try { map.removeLayer(window._worldSearchCircle); } catch (e) {}
         window._worldSearchCircle = null;
+      }
+      if (window._worldSearchBoundaryLayer) {
+        try { map.removeLayer(window._worldSearchBoundaryLayer); } catch (e) {}
+        window._worldSearchBoundaryLayer = null;
       }
       try { map.closePopup(); } catch (e) {}
     }
