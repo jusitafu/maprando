@@ -3925,14 +3925,15 @@ class MapManager {
     }
 
     if (needCity) {
-      fetch(`https://geo.api.gouv.fr/communes?lat=${lat}&lon=${lon}&fields=nom,code,codeDepartement`, {
+      fetch(`https://geo.api.gouv.fr/communes?lat=${lat}&lon=${lon}&fields=nom,code,codeDepartement,contour`, {
         signal,
         headers: { 'Accept': 'application/json' }
       }).then((resp) => resp.ok ? resp.json() : null).then((data) => {
         if (!this._contextMenuPoint || this._contextMenuPoint._token !== token) return;
         if (Array.isArray(data) && data.length > 0 && data[0].nom) {
           const item = data[0];
-          this._contextMenuPoint.city = `${item.nom}${item.codeDepartement ? ` (${item.codeDepartement})` : ''}`;
+          const cached = this._cacheCommuneFromApiItem(item);
+          this._contextMenuPoint.city = cached ? cached.name : `${item.nom}${item.codeDepartement ? ` (${item.codeDepartement})` : ''}`;
           this._updateContextMenuMeta();
         }
       }).catch(() => {});
@@ -3951,16 +3952,8 @@ class MapManager {
     const elevKey = `${lat.toFixed(4)},${lon.toFixed(4)}`;
     const cachedElev = (this._elevationCache && this._elevationCache.has(elevKey)) ? this._elevationCache.get(elevKey) : null;
 
-    let cachedCity = '';
-    if (this._spatialCityBboxes && this._spatialCityBboxes.length > 0) {
-      for (let i = this._spatialCityBboxes.length - 1; i >= 0; i--) {
-        const box = this._spatialCityBboxes[i];
-        if (lat >= box.minLat && lat <= box.maxLat && lon >= box.minLon && lon <= box.maxLon) {
-          cachedCity = box.name;
-          break;
-        }
-      }
-    }
+    const cachedCityEntry = this.findCachedCity(lat, lon);
+    const cachedCity = cachedCityEntry ? cachedCityEntry.name : '';
 
     const token = Date.now() + Math.random();
     this._contextMenuPoint = {
@@ -8133,30 +8126,135 @@ class MapManager {
    */
 
   /**
-   * Planifie la récupération du nom de la commune avec cache spatial par Bounding Box (0 ms)
+   * Test point-in-ring (ray casting) sur coordonnées GeoJSON [lon, lat]
    */
-  scheduleCityFetch(lat, lon) {
-    // 1. Vérification spatiale instantanée dans le cache des limites communales (0 ms)
-    if (this._spatialCityBboxes && this._spatialCityBboxes.length > 0) {
-      for (let i = this._spatialCityBboxes.length - 1; i >= 0; i--) {
-        const box = this._spatialCityBboxes[i];
-        if (lat >= box.minLat && lat <= box.maxLat && lon >= box.minLon && lon <= box.maxLon) {
-          if (this._cityTimeout) {
-            clearTimeout(this._cityTimeout);
-            this._cityTimeout = null;
-          }
-          this._currentCommuneBbox = box;
-          this._applyCityResult(box.name);
-          return;
+  static _pointInRing(lon, lat, ring) {
+    if (!Array.isArray(ring) || ring.length < 3) return false;
+    let inside = false;
+    for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+      const xi = ring[i][0], yi = ring[i][1];
+      const xj = ring[j][0], yj = ring[j][1];
+      if (((yi > lat) !== (yj > lat)) && (lon < ((xj - xi) * (lat - yi)) / (yj - yi) + xi)) {
+        inside = !inside;
+      }
+    }
+    return inside;
+  }
+
+  /**
+   * Test point-in-polygon avec prise en compte des enclaves (trous GeoJSON)
+   */
+  static _pointInPolygonCoords(lon, lat, polyRings) {
+    if (!Array.isArray(polyRings) || polyRings.length === 0) return false;
+    if (!MapManager._pointInRing(lon, lat, polyRings[0])) return false;
+    for (let h = 1; h < polyRings.length; h++) {
+      if (MapManager._pointInRing(lon, lat, polyRings[h])) return false;
+    }
+    return true;
+  }
+
+  /**
+   * Vérifie si (lat, lon) se trouve exactement dans un contour GeoJSON Polygon ou MultiPolygon
+   */
+  static isPointInGeoJsonContour(lat, lon, contour) {
+    if (!contour || !Array.isArray(contour.coordinates)) return false;
+    if (contour.type === 'Polygon') {
+      return MapManager._pointInPolygonCoords(lon, lat, contour.coordinates);
+    }
+    if (contour.type === 'MultiPolygon') {
+      for (let i = 0; i < contour.coordinates.length; i++) {
+        if (MapManager._pointInPolygonCoords(lon, lat, contour.coordinates[i])) return true;
+      }
+      return false;
+    }
+    return false;
+  }
+
+  /**
+   * Recherche exacte dans le cache des contours communaux (pré-filtre bbox puis test polygonal réel)
+   */
+  findCachedCity(lat, lon) {
+    if (!this._spatialCityBboxes || this._spatialCityBboxes.length === 0) return null;
+    for (let i = this._spatialCityBboxes.length - 1; i >= 0; i--) {
+      const entry = this._spatialCityBboxes[i];
+      if (!entry || !entry.contour) continue;
+      if (lat >= entry.minLat && lat <= entry.maxLat && lon >= entry.minLon && lon <= entry.maxLon) {
+        if (MapManager.isPointInGeoJsonContour(lat, lon, entry.contour)) {
+          return entry;
         }
       }
     }
+    return null;
+  }
 
-    // 2. Si le curseur a quitté la boîte englobante de la commune précédente,
+  /**
+   * Enregistre une commune et son contour GeoJSON exact dans le cache spatial (jamais en bbox seule)
+   */
+  _cacheCommuneFromApiItem(item) {
+    if (!item || !item.nom || !item.contour || !Array.isArray(item.contour.coordinates)) return null;
+    const geom = item.contour;
+    const polys = geom.type === 'Polygon'
+      ? [geom.coordinates]
+      : (geom.type === 'MultiPolygon' ? geom.coordinates : null);
+    if (!polys || polys.length === 0) return null;
+
+    let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
+    let hasPoint = false;
+    for (let i = 0; i < polys.length; i++) {
+      const outerRing = polys[i] && polys[i][0];
+      if (!Array.isArray(outerRing)) continue;
+      for (let k = 0; k < outerRing.length; k++) {
+        const pt = outerRing[k];
+        if (!Array.isArray(pt) || pt.length < 2) continue;
+        hasPoint = true;
+        if (pt[0] < minLon) minLon = pt[0];
+        if (pt[0] > maxLon) maxLon = pt[0];
+        if (pt[1] < minLat) minLat = pt[1];
+        if (pt[1] > maxLat) maxLat = pt[1];
+      }
+    }
+    if (!hasPoint) return null;
+
+    const cityStr = `${item.nom}${item.codeDepartement ? ` (${item.codeDepartement})` : ''}`;
+    const newEntry = { name: cityStr, minLat, maxLat, minLon, maxLon, contour: geom };
+
+    if (!this._spatialCityBboxes) this._spatialCityBboxes = [];
+    const existingIdx = this._spatialCityBboxes.findIndex(b => b.name === cityStr);
+    if (existingIdx !== -1) {
+      this._spatialCityBboxes.splice(existingIdx, 1);
+    }
+    while (this._spatialCityBboxes.length >= 150) {
+      this._spatialCityBboxes.shift();
+    }
+    this._spatialCityBboxes.push(newEntry);
+    return newEntry;
+  }
+
+  /**
+   * Planifie la récupération du nom de la commune avec cache spatial par contour polygonal exact (0 ms)
+   */
+  scheduleCityFetch(lat, lon) {
+    // 1. Vérification spatiale exacte dans le cache des contours communaux (0 ms)
+    const hit = this.findCachedCity(lat, lon);
+    if (hit) {
+      if (this._cityTimeout) {
+        clearTimeout(this._cityTimeout);
+        this._cityTimeout = null;
+      }
+      this._currentCommuneBbox = hit;
+      this._applyCityResult(hit.name);
+      return;
+    }
+
+    // 2. Si le curseur a quitté le polygone exact de la commune précédente,
     // effacer immédiatement pour ne pas laisser affichée l'ancienne commune pendant le voyage
     if (this._currentCommuneBbox) {
-      if (lat < this._currentCommuneBbox.minLat || lat > this._currentCommuneBbox.maxLat ||
-          lon < this._currentCommuneBbox.minLon || lon > this._currentCommuneBbox.maxLon) {
+      const cur = this._currentCommuneBbox;
+      const inCurrent = cur.contour &&
+        lat >= cur.minLat && lat <= cur.maxLat &&
+        lon >= cur.minLon && lon <= cur.maxLon &&
+        MapManager.isPointInGeoJsonContour(lat, lon, cur.contour);
+      if (!inCurrent) {
         this._currentCommuneBbox = null;
         this._applyCityResult('');
       }
@@ -8186,7 +8284,7 @@ class MapManager {
   }
 
   /**
-   * Récupère le nom et la Bounding Box de la commune (geo.api.gouv.fr)
+   * Récupère le nom et le contour polygonal exact de la commune (geo.api.gouv.fr)
    */
   async fetchCity(lat, lon) {
     if (this._cityAbortCtrl) {
@@ -8197,7 +8295,7 @@ class MapManager {
     try {
       let cityStr = '';
       if (this.isInsideFrance(lat, lon)) {
-        const url = `https://geo.api.gouv.fr/communes?lat=${lat}&lon=${lon}&fields=nom,code,codeDepartement,bbox`;
+        const url = `https://geo.api.gouv.fr/communes?lat=${lat}&lon=${lon}&fields=nom,code,codeDepartement,contour`;
         const resp = await fetch(url, {
           signal: this._cityAbortCtrl.signal,
           headers: { 'Accept': 'application/json' }
@@ -8208,30 +8306,10 @@ class MapManager {
             const item = data[0];
             cityStr = `${item.nom}${item.codeDepartement ? ` (${item.codeDepartement})` : ''}`;
 
-            // Enregistrement spatial de la boîte englobante de la commune
-            if (item.bbox && item.bbox.coordinates && item.bbox.coordinates[0]) {
-              const ring = item.bbox.coordinates[0];
-              let minLon = 180, maxLon = -180, minLat = 90, maxLat = -90;
-              for (let p of ring) {
-                if (p[0] < minLon) minLon = p[0];
-                if (p[0] > maxLon) maxLon = p[0];
-                if (p[1] < minLat) minLat = p[1];
-                if (p[1] > maxLat) maxLat = p[1];
-              }
-              const newBox = { name: cityStr, minLat, maxLat, minLon, maxLon };
-              this._currentCommuneBbox = newBox;
-
-              if (!this._spatialCityBboxes) this._spatialCityBboxes = [];
-              // Éviter les doublons dans le cache spatial
-              const existingIdx = this._spatialCityBboxes.findIndex(b => b.name === cityStr);
-              if (existingIdx !== -1) {
-                this._spatialCityBboxes.splice(existingIdx, 1);
-              }
-              if (this._spatialCityBboxes.length > 300) {
-                this._spatialCityBboxes.shift();
-              }
-              this._spatialCityBboxes.push(newBox);
-            }
+            const cached = this._cacheCommuneFromApiItem(item);
+            this._currentCommuneBbox = cached || null;
+          } else {
+            this._currentCommuneBbox = null;
           }
         }
       }

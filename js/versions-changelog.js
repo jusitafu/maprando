@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.16';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.17';
   window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.17',
+      date: '02/12/2026',
+      builds: 'v266',
+      title: 'Détection exacte des communes par contour polygonal GeoJSON (point-in-polygon)',
+      details: 'Correction du cache spatial des communes (barre noire du bas et menu clic droit) : remplacement de l\'ancienne boîte englobante rectangulaire (bbox), qui pouvait déborder sur les communes voisines (ex. Le Castellet sur Évenos/Le Beausset), par le contour polygonal GeoJSON officiel complet (Polygon & MultiPolygon avec gestion des enclaves).'
+    },
     {
       version: 'α3.16',
       date: '02/12/2026',
