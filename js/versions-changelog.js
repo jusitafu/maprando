@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.17';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.18';
   window.MAPRANDO_CURRENT_DATE = '02/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.18',
+      date: '02/12/2026',
+      builds: 'v267',
+      title: 'Chevrons directionnels d\'écoulement (amont → aval) sur les cours d\'eau',
+      details: 'Affichage automatique de chevrons orientés dans le sens réel du courant (amont vers aval) le long des cours d\'eau affichés, avec contrôle altimétrique groupé IGN RGE Alti® / Open-Meteo pour redresser les tronçons inversés et réactualisation adaptative à chaque niveau de zoom.'
+    },
     {
       version: 'α3.17',
       date: '02/12/2026',

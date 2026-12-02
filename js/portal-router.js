@@ -1697,24 +1697,39 @@
   // =========================================================================
   class WaterwayManager {
     static currentWaterwayLayer = null;
+    static currentChevronLayer = null;
     static currentWaterwayBanner = null;
+    static _currentSegments = null;
+    static _currentMap = null;
+    static _onZoomEnd = null;
+    static _displayToken = 0;
     static _cache = new Map();
 
     /**
      * Nettoie tout tracé de cours d'eau précédent
      */
     static clearWaterway(map) {
-      if (!map && window.MapManagerInstance && window.MapManagerInstance.map) {
-        map = window.MapManagerInstance.map;
+      this._displayToken++;
+      const targetMap = map || this._currentMap || (window.MapManagerInstance && window.MapManagerInstance.map);
+      if (this._onZoomEnd) {
+        [map, this._currentMap, targetMap].forEach((m) => {
+          if (m && typeof m.off === 'function') {
+            try { m.off('zoomend', this._onZoomEnd); } catch (e) {}
+          }
+        });
+        this._onZoomEnd = null;
       }
       if (this.currentWaterwayLayer) {
         try {
-          if (map && map.hasLayer(this.currentWaterwayLayer)) {
-            map.removeLayer(this.currentWaterwayLayer);
+          if (targetMap && targetMap.hasLayer(this.currentWaterwayLayer)) {
+            targetMap.removeLayer(this.currentWaterwayLayer);
           }
         } catch (e) {}
         this.currentWaterwayLayer = null;
       }
+      this.currentChevronLayer = null;
+      this._currentSegments = null;
+      this._currentMap = null;
       this.removeWaterwayBanner();
     }
 
@@ -1972,7 +1987,179 @@
     }
 
     /**
-     * Affiche le cours d'eau sur la carte avec clignotement animé, halo lumineux et écoulement continu
+     * Récupère les altitudes d'un lot de points [lat, lon] via IGN RGE Alti (France) ou Open-Meteo (Monde)
+     */
+    static async fetchBatchElevations(points) {
+      if (!Array.isArray(points) || points.length === 0) return [];
+      const allInFrance = points.every(p => p[0] >= 41.0 && p[0] <= 51.5 && p[1] >= -5.5 && p[1] <= 10.0);
+
+      const ctrl = new AbortController();
+      const timer = setTimeout(() => { try { ctrl.abort(); } catch (e) {} }, 3500);
+      try {
+        if (allInFrance) {
+          try {
+            const lons = points.map(p => Number(p[1]).toFixed(5)).join('|');
+            const lats = points.map(p => Number(p[0]).toFixed(5)).join('|');
+            const ignUrl = `https://data.geopf.fr/altimetrie/1.0/calcul/alti/rest/elevation.json?lon=${lons}&lat=${lats}&resource=ign_rge_alti_wld&zonly=true`;
+            const resp = await fetch(ignUrl, { headers: { 'Accept': 'application/json' }, signal: ctrl.signal });
+            if (resp.ok) {
+              const data = await resp.json();
+              const eles = data && Array.isArray(data.elevations) ? data.elevations : [];
+              if (eles.length === points.length && eles.some(z => typeof z === 'number' && z > -500 && z !== -99999)) {
+                return eles.map(z => (typeof z === 'number' && z > -500 && z !== -99999) ? z : null);
+              }
+            }
+          } catch (e) {}
+        }
+
+        const latsC = points.map(p => Number(p[0]).toFixed(5)).join(',');
+        const lonsC = points.map(p => Number(p[1]).toFixed(5)).join(',');
+        const omUrl = `https://api.open-meteo.com/v1/elevation?latitude=${latsC}&longitude=${lonsC}`;
+        const resp = await fetch(omUrl, { signal: ctrl.signal });
+        if (resp.ok) {
+          const data = await resp.json();
+          if (data && Array.isArray(data.elevation) && data.elevation.length === points.length) {
+            return data.elevation.map(z => (typeof z === 'number' && !isNaN(z)) ? z : null);
+          }
+        }
+      } catch (e) {} finally {
+        clearTimeout(timer);
+      }
+      return new Array(points.length).fill(null);
+    }
+
+    /**
+     * Vérifie par altimétrie (amont -> aval) si des tronçons sont inversés et les redresse si besoin
+     */
+    static async orientSegmentsDownstream(segments) {
+      if (!Array.isArray(segments) || segments.length === 0) {
+        return { segments: [], changed: false };
+      }
+
+      const oriented = segments
+        .filter(s => Array.isArray(s) && s.length >= 2)
+        .map(s => s.slice());
+      if (oriented.length === 0) return { segments: [], changed: false };
+
+      // Sélectionner jusqu'aux 45 tronçons les plus longs (<= 90 points pour 1 seule requête batch)
+      const ranked = oriented.map((seg, idx) => {
+        let len = 0;
+        const cosLat = Math.cos(seg[0][0] * Math.PI / 180);
+        for (let i = 1; i < seg.length; i++) {
+          const dy = seg[i][0] - seg[i - 1][0];
+          const dx = (seg[i][1] - seg[i - 1][1]) * cosLat;
+          len += Math.hypot(dx, dy);
+        }
+        return { idx, len };
+      }).sort((a, b) => b.len - a.len);
+
+      const topIndices = ranked.slice(0, 45).map(r => r.idx);
+      const batchPts = [];
+      for (const idx of topIndices) {
+        const seg = oriented[idx];
+        batchPts.push(seg[0], seg[seg.length - 1]);
+      }
+
+      const elevations = await this.fetchBatchElevations(batchPts);
+      let changed = false;
+      for (let k = 0; k < topIndices.length; k++) {
+        const zStart = elevations[k * 2];
+        const zEnd = elevations[k * 2 + 1];
+        if (typeof zStart === 'number' && typeof zEnd === 'number' && (zEnd - zStart) >= 2) {
+          oriented[topIndices[k]].reverse();
+          changed = true;
+        }
+      }
+
+      return { segments: oriented, changed };
+    }
+
+    /**
+     * Place des chevrons SVG orientés dans le sens d'écoulement le long du tracé à l'échelle de zoom courante
+     */
+    static renderFlowChevrons(segments, map) {
+      if (!map || !this.currentWaterwayLayer || !Array.isArray(segments) || segments.length === 0) return;
+
+      if (this.currentChevronLayer) {
+        this.currentChevronLayer.clearLayers();
+        if (!this.currentWaterwayLayer.hasLayer(this.currentChevronLayer)) {
+          this.currentWaterwayLayer.addLayer(this.currentChevronLayer);
+        }
+      } else {
+        this.currentChevronLayer = L.layerGroup();
+        this.currentWaterwayLayer.addLayer(this.currentChevronLayer);
+      }
+
+      const placedPx = [];
+      const MAX_CHEVRONS = 80;
+
+      const sampleSegmentAtPx = (pxPts, seg, cumDist, targetD) => {
+        if (targetD <= 0) return { px: pxPts[0], latLng: seg[0] };
+        const last = pxPts.length - 1;
+        if (targetD >= cumDist[last]) return { px: pxPts[last], latLng: seg[last] };
+        for (let i = 0; i < last; i++) {
+          if (targetD <= cumDist[i + 1]) {
+            const span = cumDist[i + 1] - cumDist[i];
+            const t = span > 0 ? (targetD - cumDist[i]) / span : 0;
+            return {
+              px: {
+                x: pxPts[i].x + (pxPts[i + 1].x - pxPts[i].x) * t,
+                y: pxPts[i].y + (pxPts[i + 1].y - pxPts[i].y) * t
+              },
+              latLng: [
+                seg[i][0] + (seg[i + 1][0] - seg[i][0]) * t,
+                seg[i][1] + (seg[i + 1][1] - seg[i][1]) * t
+              ]
+            };
+          }
+        }
+        return { px: pxPts[last], latLng: seg[last] };
+      };
+
+      for (const seg of segments) {
+        if (placedPx.length >= MAX_CHEVRONS) break;
+        if (!Array.isArray(seg) || seg.length < 2) continue;
+
+        const pxPts = seg.map(pt => map.latLngToLayerPoint([pt[0], pt[1]]));
+        const cumDist = [0];
+        for (let i = 1; i < pxPts.length; i++) {
+          const dSeg = Math.hypot(pxPts[i].x - pxPts[i - 1].x, pxPts[i].y - pxPts[i - 1].y);
+          cumDist.push(cumDist[i - 1] + dSeg);
+        }
+        const segPxLen = cumDist[cumDist.length - 1];
+        if (segPxLen < 42) continue;
+
+        for (let d = 40; d <= segPxLen - 24 && placedPx.length < MAX_CHEVRONS; d += 95) {
+          const cur = sampleSegmentAtPx(pxPts, seg, cumDist, d);
+          if (placedPx.some(q => Math.hypot(cur.px.x - q.x, cur.px.y - q.y) < 55)) continue;
+
+          const pBefore = sampleSegmentAtPx(pxPts, seg, cumDist, Math.max(0, d - 10));
+          const pAfter = sampleSegmentAtPx(pxPts, seg, cumDist, Math.min(segPxLen, d + 10));
+          const dx = pAfter.px.x - pBefore.px.x;
+          const dy = pAfter.px.y - pBefore.px.y;
+          if (Math.hypot(dx, dy) < 0.5) continue;
+
+          const angleDeg = Math.atan2(dy, dx) * (180 / Math.PI);
+          placedPx.push(cur.px);
+
+          const svg = `<svg width="18" height="18" viewBox="0 0 18 18" style="display:block;transform:rotate(${angleDeg.toFixed(1)}deg);pointer-events:none;"><path d="M5.5 4 L12.5 9 L5.5 14" fill="none" stroke="#0c4a6e" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M5.5 4 L12.5 9 L5.5 14" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+          const chevronMarker = L.marker(cur.latLng, {
+            interactive: false,
+            zIndexOffset: 500,
+            icon: L.divIcon({
+              className: 'rf-waterway-chevron',
+              html: svg,
+              iconSize: [18, 18],
+              iconAnchor: [9, 9]
+            })
+          });
+          this.currentChevronLayer.addLayer(chevronMarker);
+        }
+      }
+    }
+
+    /**
+     * Affiche le cours d'eau sur la carte avec clignotement animé, halo lumineux, écoulement continu et chevrons amont -> aval
      */
     static async displayWaterway(waterway, map) {
       if (!map) {
@@ -1987,6 +2174,7 @@
 
       // Nettoyer tout affichage précédent
       this.clearWaterway(map);
+      const token = ++this._displayToken;
 
       // Supprimer tout éventuel marker de recherche précédent
       if (window._worldSearchMarker) {
@@ -1998,6 +2186,8 @@
       const segments = (waterway.geometry && Array.isArray(waterway.geometry))
         ? waterway.geometry
         : await this.fetchWaterwayGeometry(waterway);
+
+      if (token !== this._displayToken) return;
 
       if (!segments || segments.length === 0) {
         if (waterway.lat && waterway.lon) {
@@ -2062,8 +2252,29 @@
         if (waterway.lat && waterway.lon) map.setView([waterway.lat, waterway.lon], 14, { animate: false });
       }
 
+      // Afficher les chevrons directionnels immédiatement puis réactualiser après contrôle altimétrique
+      this._currentSegments = segments;
+      this._currentMap = map;
+      this.renderFlowChevrons(segments, map);
+      this._onZoomEnd = () => {
+        if (this._currentSegments && this.currentWaterwayLayer) {
+          this.renderFlowChevrons(this._currentSegments, map);
+        }
+      };
+      map.on('zoomend', this._onZoomEnd);
+
       // Afficher la fenêtre d'information à droite du cours d'eau dans la carte
       this.showWaterwayBanner(waterway, map, { distKm, segmentsCount: segments.length, bounds: fitBoundsObj });
+
+      // Contrôle altimétrique asynchrone amont -> aval pour garantir le vrai sens d'écoulement
+      this.orientSegmentsDownstream(segments).then(({ segments: oriented, changed }) => {
+        if (token !== this._displayToken || !this.currentWaterwayLayer) return;
+        this._currentSegments = oriented;
+        if (changed) {
+          try { dashTrack.setLatLngs(oriented); } catch (e) {}
+        }
+        this.renderFlowChevrons(oriented, map);
+      }).catch(() => {});
     }
   }
 
