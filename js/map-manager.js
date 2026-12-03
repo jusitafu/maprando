@@ -4560,7 +4560,7 @@ class MapManager {
 
     }
 
-    if (btnText) btnText.textContent = `Cap (${this.bearingMeasurements.length}/3)`;
+    if (btnText) btnText.textContent = `Mesure d'azimut (${this.bearingMeasurements.length}/3)`;
 
 
 
@@ -4716,15 +4716,15 @@ class MapManager {
 
     const count = (this.bearingMeasurements && this.bearingMeasurements.length) || 0;
 
-    if (btnText) btnText.textContent = count > 0 ? `Cap (${count}/3)` : 'Cap (actif)';
+    if (btnText) btnText.textContent = count > 0 ? `Mesure d'azimut (${count}/3)` : "Mesure d'azimut (actif)";
 
 
 
     if (count >= 3) {
 
-      if (instrText) instrText.textContent = '✅ Maximum de 3 caps atteint. Tous sont visibles sur la carte.';
+      if (instrText) instrText.textContent = '✅ Maximum de 3 azimuts atteint. Tous sont visibles sur la carte.';
 
-      if (liveTitle) liveTitle.textContent = '3/3 caps enregistrés';
+      if (liveTitle) liveTitle.textContent = '3/3 azimuts enregistrés';
 
       if (restartBtn) {
 
@@ -4734,7 +4734,7 @@ class MapManager {
 
       }
 
-      if (restartBtnText) restartBtnText.textContent = '3/3 caps mesurés';
+      if (restartBtnText) restartBtnText.textContent = '3/3 azimuts mesurés';
 
       return;
 
@@ -4750,23 +4750,23 @@ class MapManager {
 
     }
 
-    if (restartBtnText) restartBtnText.textContent = `Cap suivant (${count + 1}/3)`;
+    if (restartBtnText) restartBtnText.textContent = `Azimut suivant (${count + 1}/3)`;
 
 
 
     const capNum = count + 1;
 
-    if (liveTitle) liveTitle.textContent = `Cap ${capNum} en cours`;
+    if (liveTitle) liveTitle.textContent = `Azimut ${capNum} en cours`;
 
 
 
     if (!this.bearingPointA) {
 
-      if (instrText) instrText.textContent = `Cap ${capNum}/3 : Cliquez sur la carte pour poser A${capNum} (départ).`;
+      if (instrText) instrText.textContent = `Azimut ${capNum}/3 : Cliquez sur la carte pour poser A${capNum} (départ).`;
 
     } else {
 
-      if (instrText) instrText.textContent = `Cap ${capNum}/3 : Déplacez le curseur et cliquez pour poser B${capNum} (arrivée).`;
+      if (instrText) instrText.textContent = `Azimut ${capNum}/3 : Déplacez le curseur et cliquez pour poser B${capNum} (arrivée).`;
 
     }
 
@@ -4880,7 +4880,7 @@ class MapManager {
 
     }
 
-    if (btnText) btnText.textContent = 'Cap';
+    if (btnText) btnText.textContent = "Mesure d'azimut";
 
   }
 
@@ -5024,7 +5024,7 @@ class MapManager {
       panel.classList.remove('sm:w-auto', 'max-w-[95vw]');
       if (btnMin) {
         btnMin.innerHTML = '&minus;';
-        btnMin.title = "Réduire la boîte cap";
+        btnMin.title = "Réduire la boîte azimut";
         btnMin.classList.remove('bg-emerald-600', 'text-white', 'hover:bg-emerald-500');
         btnMin.classList.add('bg-slate-800', 'text-slate-200');
       }
@@ -5087,7 +5087,7 @@ class MapManager {
 
     if (titleEl) {
 
-      titleEl.textContent = count > 0 ? `Caps mesurés (${count}/3)` : 'Mesure de Cap (1 à 3)';
+      titleEl.textContent = count > 0 ? `Azimuts mesurés (${count}/3)` : "Mesure d'Azimut (1 à 3)";
 
     }
 
@@ -5097,7 +5097,7 @@ class MapManager {
 
       if (!this.bearingMeasurements || this.bearingMeasurements.length === 0) {
 
-        minBadgesEl.innerHTML = '<span class="text-slate-400 text-[10px]">Aucun cap mesuré</span>';
+        minBadgesEl.innerHTML = '<span class="text-slate-400 text-[10px]">Aucun azimut mesuré</span>';
 
       } else {
 
@@ -5149,7 +5149,7 @@ class MapManager {
 
               <div class="font-bold text-white flex items-center gap-1.5 font-mono">
 
-                <span>Cap : ${cap.metrics.bearingRound}°</span>
+                <span>Azimut : ${cap.metrics.bearingRound}°</span>
 
                 <span class="text-xs" style="color:${cap.color}">(${cap.metrics.compass})</span>
 
@@ -5167,7 +5167,7 @@ class MapManager {
 
           </div>
 
-          <button type="button" class="w-5 h-5 rounded-md bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 flex items-center justify-center text-xs transition cursor-pointer" onclick="window.MapManagerInstance.removeSingleBearing(${cap.num});" title="Supprimer ce cap">✕</button>
+          <button type="button" class="w-5 h-5 rounded-md bg-slate-800 hover:bg-rose-900/60 text-slate-400 hover:text-rose-200 flex items-center justify-center text-xs transition cursor-pointer" onclick="window.MapManagerInstance.removeSingleBearing(${cap.num});" title="Supprimer cet azimut">✕</button>
 
         </div>
 
@@ -5307,11 +5307,11 @@ class MapManager {
 
         className: 'bearing-line-label',
 
-        html: `<span style="background:rgba(15,23,42,0.92);color:#ffffff;padding:3px 8px;border-radius:8px;font-weight:800;font-size:10.5px;box-shadow:0 2px 8px rgba(0,0,0,0.4);white-space:nowrap;border:1.5px solid ${curColor};">🧭 Cap ${currentCapNum} : ${metrics.bearingRound}° (${metrics.compass}) • ${metrics.distStr}</span>`,
+        html: `<span style="background:rgba(15,23,42,0.92);color:#ffffff;padding:3px 8px;border-radius:8px;font-weight:800;font-size:10.5px;box-shadow:0 2px 8px rgba(0,0,0,0.4);white-space:nowrap;border:1.5px solid ${curColor};">🧭 Azimut ${currentCapNum} : ${metrics.bearingRound}° (${metrics.compass}) • ${metrics.distStr}</span>`,
 
-        iconSize: [160, 24],
+        iconSize: [185, 24],
 
-        iconAnchor: [80, 12]
+        iconAnchor: [92, 12]
 
       });
 

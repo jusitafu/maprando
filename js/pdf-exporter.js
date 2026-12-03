@@ -2148,7 +2148,7 @@ static async exportFichePDF(hike, options = {}) {
         const capDeg = metrics.bearingRound != null ? metrics.bearingRound : '?';
         const compass = metrics.compass ? ` (${metrics.compass})` : '';
         const distStr = metrics.distStr ? ` • ${metrics.distStr}` : '';
-        const labelText = `🧭 Cap ${capNum} : ${capDeg}°${compass}${distStr}`;
+        const labelText = `🧭 Azimut ${capNum} : ${capDeg}°${compass}${distStr}`;
 
         const fontSize = Math.max(12, Math.round(imgWidth / 130));
         ctx.font = `bold ${fontSize}px Arial, sans-serif`;

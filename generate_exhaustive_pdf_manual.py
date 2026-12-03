@@ -8,7 +8,7 @@ Document haute définition 14 pages, 100% conforme à la réalité :
 - NOUVEAU Chapitre 8 : Créateur d'Itinéraire GPX (Auto-routage IGN/BRouter, ruban d'étapes A, B..., suppression 1-clic, déplacement à la souris et annulation par CTRL+Z)
 - NOUVEAU Chapitre 9 : Modification de Trace GPX (Poignées de manipulation, déviation sur sentiers voisins, annulation par CTRL+Z et export GPX)
 - Réciprocité complète Trace ↔ Profil Altimétrique
-- Outils Cap, Mesure, 1 cm vrai, Imprimer une zone A4/A3
+- Outils Mesure d'azimut, Mesure, 1 cm vrai, Imprimer une zone A4/A3
 - Recherche universelle GR clignotants
 - Carte spéciale Calanques 89035
 - Module Randonner et 6 Fiches Guides & Savoirs
@@ -363,14 +363,14 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>GUIDE OFFICIEL DE L'UTILISATEUR</div>
     </div>
 
     <div class="page-body">
       <div style="text-align: center; margin-top: 6pt; margin-bottom: 8pt;">
-        <div class="badge badge-green" style="font-size: 8pt; padding: 2px 10px; margin-bottom: 4pt;">MANUEL TECHNIQUE OFFICIEL • VERSION α3.22 (02/12/2026) • ÉDITION 2026</div>
+        <div class="badge badge-green" style="font-size: 8pt; padding: 2px 10px; margin-bottom: 4pt;">MANUEL TECHNIQUE OFFICIEL • VERSION α3.23 (03/12/2026) • ÉDITION 2026</div>
         <h1 style="font-size: 18pt; margin-bottom: 2pt; color: #047857;">Map &amp; Rando by {jld_img_h1}JLDApps</h1>
         <div style="font-size: 10.5pt; font-weight: 700; color: #0369a1; margin-bottom: 4pt;">Mode d'Emploi Détaillé de l'Application</div>
         <p style="text-align: center; max-width: 480pt; margin: 0 auto; color: #475569; font-size: 8.5pt;">
@@ -423,7 +423,7 @@ html_content = f"""<!DOCTYPE html>
 
         <div class="toc-item">
           <div class="num">Chapitre 6 • Page 7</div>
-          <div class="title">Mesure de Cap (Azimut), Distance &amp; Carroyage UTM</div>
+          <div class="title">Mesure d'Azimut, Distance &amp; Carroyage UTM</div>
           <div class="desc">Outil Boussole (0-360°), règle métrique et grille kilométrique universelle.</div>
         </div>
 
@@ -502,7 +502,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 1 • ÉCRAN D'ACCUEIL</div>
     </div>
@@ -520,7 +520,7 @@ html_content = f"""<!DOCTYPE html>
 
       <h3>Les 3 Espaces Principaux de l'Application</h3>
       <ul>
-        <li><strong>🗺️ Cartes &amp; Outils (Accès Libre) :</strong> la cartographie intégrale, l'affichage multi-traces GPX, les outils de mesure de cap, d'azimut, de carroyage UTM, de création et de modification de traces GPX.</li>
+        <li><strong>🗺️ Cartes &amp; Outils (Accès Libre) :</strong> la cartographie intégrale, l'affichage multi-traces GPX, les outils de mesure d'azimut, de distance, de carroyage UTM, de création et de modification de traces GPX.</li>
         <li><strong>🥾 Espace Randonner (Accès Club) :</strong> la base de données associative des randonnées validées, filtrable par rayon géographique, dénivelé et indice d'effort IBP Index.</li>
         <li><strong>📚 Guides &amp; Savoirs (Accès Libre) :</strong> 6 fiches didactiques sur le GPS différentiel, le LiDAR forestier, la sécurité en zone blanche, le secours satellite et les montres de sport.</li>
       </ul>
@@ -554,7 +554,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 2 • CARTOTHÈQUE OFFICIELLE</div>
     </div>
@@ -602,7 +602,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 3 • CARTE DES CALANQUES</div>
     </div>
@@ -645,7 +645,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 4 • BANDEAU HUD & REPERES</div>
     </div>
@@ -685,7 +685,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 5 • RECHERCHE UNIVERSELLE</div>
     </div>
@@ -724,34 +724,34 @@ html_content = f"""<!DOCTYPE html>
   </section>
 
   <!-- ===================================================================== -->
-  <!-- PAGE 7 : OUTILS MESURE DE CAP, DISTANCE & CARROYAGE UTM               -->
+  <!-- PAGE 7 : OUTILS MESURE D'AZIMUT, DISTANCE & CARROYAGE UTM            -->
   <!-- ===================================================================== -->
   <section class="page-section">
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 6 • OUTILS DE MESURE</div>
     </div>
 
     <div class="page-body">
-      <h2>🧭 6. Outils de Mesure de Cap (Azimut), Distance &amp; Grille UTM</h2>
+      <h2>🧭 6. Outils de Mesure d'Azimut, Distance &amp; Grille UTM</h2>
       <p>
         La navigation à la boussole reste la compétence de base de tout montagnard. Map &amp; Rando intègre des instruments de visée directe permettant de déterminer les azimuts et les distances sur la carte.
       </p>
 
       <div class="figure-box">
-        <img src="{fig6_b64}" alt="Mesure de Cap et Distance">
+        <img src="{fig6_b64}" alt="Mesure d'Azimut et Distance">
         <div class="figure-caption">Figure 6 : Mesure d'azimut magnétique et de distance entre deux points avec ligne de visée orientée et boîte de résultat en direct.</div>
       </div>
 
-      <h3>Mesure de Cap &amp; Relèvement (Azimut 0° à 360°)</h3>
+      <h3>Mesure d'Azimut &amp; Relèvement (0° à 360°)</h3>
       <p>
-        Cliquez sur le bouton <strong>🧭 Cap</strong> puis sélectionnez successivement deux points sur la carte (par exemple votre position et un sommet de repère). L'outil trace une droite orientée et affiche instantanément dans un bandeau dédié :
+        Cliquez sur le bouton <strong>🧭 Mesure d'azimut</strong> puis sélectionnez successivement deux points sur la carte (par exemple votre position et un sommet de repère). L'outil trace une droite orientée et affiche instantanément dans un bandeau dédié :
       </p>
       <ul>
-        <li><strong>L'azimut en degrés (0° à 360°) :</strong> valeur exacte du cap géographique à reporter sur votre boussole de visée de terrain.</li>
+        <li><strong>L'azimut en degrés (0° à 360°) :</strong> valeur exacte de l'azimut géographique à reporter sur votre boussole de visée de terrain.</li>
         <li><strong>Le secteur cardinal :</strong> indication textuelle immédiate (Nord, Sud-Est, Ouest-Nord-Ouest, etc.).</li>
         <li><strong>La distance métrique à vol d'oiseau :</strong> distance exprimée en mètres et en kilomètres.</li>
         <li><strong>Gestion jusqu'à 3 visées simultanées :</strong> comparez 3 relèvements pour effectuer une triangulation parfaite.</li>
@@ -776,7 +776,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 7 • MULTI-TRACES GPX</div>
     </div>
@@ -823,7 +823,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 8 • PENTES &amp; FUSION DE TRACES GPX</div>
     </div>
@@ -884,7 +884,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 9 • CRÉATEUR D'ITINÉRAIRE GPX</div>
     </div>
@@ -940,7 +940,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 10 • MODIFICATION DE TRACE GPX</div>
     </div>
@@ -983,7 +983,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 11 • PROFIL ALTIMÉTRIQUE</div>
     </div>
@@ -1033,7 +1033,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 12 • IMPRESSION HAUTE DÉFINITION</div>
     </div>
@@ -1076,7 +1076,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 13 • MODULE RANDONNER</div>
     </div>
@@ -1126,7 +1126,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 14 • GUIDES &amp; SAVOIRS</div>
     </div>
@@ -1172,7 +1172,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 15 • ÉTUDE COMPARATIVE DU MARCHÉ</div>
     </div>
@@ -1319,7 +1319,7 @@ html_content = f"""<!DOCTYPE html>
             <td class="td-ok">Oui</td>
           </tr>
           <tr>
-            <td><strong>Outil Cap (3 visées) + Auto-Pan</strong></td>
+            <td><strong>Mesure d'azimut (3 visées) + Auto-Pan</strong></td>
             <td class="td-hl">Oui (Exclusif)</td>
             <td class="td-dim">1 angle</td>
             <td class="td-dim">Basique</td>
@@ -1440,7 +1440,7 @@ html_content = f"""<!DOCTYPE html>
           <strong>3. Détection de Demi-Tour Forcé :</strong> Détection automatique temps réel des boucles involontaires.
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 2pt 3.5pt; border-radius: 3px;">
-          <strong>4. Outil Cap 3 Visées + Auto-Pan :</strong> Visées azimutales simultanées et défilement fluide vers les sommets.
+          <strong>4. Mesure d'azimut 3 Visées + Auto-Pan :</strong> Visées azimutales simultanées et défilement fluide vers les sommets.
         </div>
         <div style="background: #f8fafc; border: 1px solid #e2e8f0; padding: 2pt 3.5pt; border-radius: 3px;">
           <strong>5. Échelle Vraie 1:25k Écran :</strong> Étalonnage certifié (4 cm à la règle sur écran = 1 km terrain).
@@ -1476,7 +1476,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.22 (02/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.23 (03/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>ANNEXE • GLOSSAIRE DES SIGLES &amp; ACRONYMES</div>
     </div>
@@ -1779,7 +1779,7 @@ html_content = f"""<!DOCTYPE html>
           </tr>
           <tr>
             <td style="font-weight: 900; color: #0284c7; text-align: left; white-space: nowrap; font-size: 4.9pt;">SE</td>
-            <td style="font-weight: 700; text-align: left; font-size: 4.7pt;">Sud-Est (orientation / cap azimutal)</td>
+            <td style="font-weight: 700; text-align: left; font-size: 4.7pt;">Sud-Est (orientation / azimut)</td>
             <td style="text-align: left; font-size: 4.6pt; color: #334155;">Orientation cardinale vers le Sud-Est (135°) ou région géographique couverte.</td>
           </tr>
           <tr>

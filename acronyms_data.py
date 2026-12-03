@@ -53,7 +53,7 @@ ACRONYMS = [
     ("RGPD", "Règlement Général sur la Protection des Données", "Législation européenne garantissant la confidentialité absolue et l'absence de traçage publicitaire."),
     ("RU", "Royaume-Uni (territoire d'application / UK)", "Zone géographique couverte par les applications partenaires WaterMetrics et FuelCoPilot."),
     ("SBAS", "Satellite-Based Augmentation System", "Système d'augmentation satellitaire géostationnaire (EGNOS en Europe) améliorant la précision GNSS."),
-    ("SE", "Sud-Est (orientation / cap azimutal)", "Orientation cardinale vers le Sud-Est (135°) ou région géographique couverte."),
+    ("SE", "Sud-Est (orientation / azimut)", "Orientation cardinale vers le Sud-Est (135°) ou région géographique couverte."),
     ("SIM", "Subscriber Identity Module", "Puce téléphonique mobile permettant la connexion aux relais GSM pour les appels d'urgence (112)."),
     ("SMS", "Short Message Service", "Texto court utilisable pour alerter les secours au numéro d'urgence national 114 en zone de réseau faible."),
     ("SOS", "Signal de Détresse Universel", "Appel de détresse en morse (··· --- ···) et fonction d'urgence satellitaire intégrée aux montres/balises."),

@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.22';
-  window.MAPRANDO_CURRENT_DATE = '02/12/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.23';
+  window.MAPRANDO_CURRENT_DATE = '03/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.23',
+      date: '03/12/2026',
+      builds: 'v272',
+      title: 'Remplacement du bouton « Cap » par « Mesure d\'azimut » (interface & mode d\'emploi)',
+      details: 'Renommage complet du bouton « Cap » en « Mesure d\'azimut » et harmonisation de tous les libellés associés (panneau de visée 1 à 3 azimuts, étiquettes sur carte et export PDF, mesure de tronçon, mode d\'emploi web intégré et manuel PDF avec nouvelle capture Figure 6).'
+    },
     {
       version: 'α3.22',
       date: '02/12/2026',
