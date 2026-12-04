@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.27';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.28';
   window.MAPRANDO_CURRENT_DATE = '04/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.28',
+      date: '04/12/2026',
+      builds: 'v278',
+      title: 'Kilométrage parcouru affiché en survolant la trace',
+      details: 'En déplaçant la souris sur une trace, l\'infobulle du curseur affiche désormais, en plus de l\'altitude, le kilométrage parcouru depuis le départ (ex. « ⛰️ 245 m • 📏 6,40 km »), avec un indicateur 📏 dédié dans la barre d\'information du bas de la carte.'
+    },
     {
       version: 'α3.27',
       date: '04/12/2026',

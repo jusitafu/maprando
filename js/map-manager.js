@@ -2730,9 +2730,14 @@ class MapManager {
       }
     }
 
-    // Affichage permanent de l'altitude au point du curseur sur la carte
+    // Affichage permanent de l'altitude et du kilométrage parcouru au point du curseur sur la carte
     const ele = (point.ele != null && !isNaN(point.ele)) ? Math.round(point.ele) : null;
-    const tooltipText = ele != null ? `⛰️ ${ele} m` : null;
+    const distKmRaw = (point.dist != null && !isNaN(point.dist)) ? Number(point.dist) : null;
+    const distKmTxt = distKmRaw != null ? `${distKmRaw.toFixed(2).replace('.', ',')} km` : null;
+    const tooltipParts = [];
+    if (ele != null) tooltipParts.push(`⛰️ ${ele} m`);
+    if (distKmTxt) tooltipParts.push(`📏 ${distKmTxt}`);
+    const tooltipText = tooltipParts.length > 0 ? tooltipParts.join(' • ') : null;
 
     if (tooltipText) {
       if (!this.cursorMarker.getTooltip()) {
@@ -2757,9 +2762,26 @@ class MapManager {
     if (hudEle && ele != null) {
       hudEle.textContent = `${ele} m`;
     }
+    const hudKmBadge = document.getElementById('map-hud-trackdist');
+    const hudKmVal = document.getElementById('map-hud-trackdist-val');
+    if (hudKmBadge && hudKmVal) {
+      if (distKmTxt) {
+        hudKmVal.textContent = distKmTxt;
+        hudKmBadge.classList.remove('hidden');
+        hudKmBadge.style.display = 'flex';
+      } else {
+        hudKmBadge.classList.add('hidden');
+        hudKmBadge.style.display = '';
+      }
+    }
   }
 
   clearCursorPosition() {
+    const hudKmBadgeOff = document.getElementById('map-hud-trackdist');
+    if (hudKmBadgeOff) {
+      hudKmBadgeOff.classList.add('hidden');
+      hudKmBadgeOff.style.display = '';
+    }
     if (this.cursorMarker) {
       try {
         if (this.map && this.map.hasLayer(this.cursorMarker)) {
