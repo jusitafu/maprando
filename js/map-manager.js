@@ -2496,6 +2496,7 @@ class MapManager {
     };
 
     const handleTrackClick = (e) => {
+      if (window.GpxCreatorEditorInstance && window.GpxCreatorEditorInstance._isAppendTrackMode) return;
       L.DomEvent.stopPropagation(e);
       this._isOverTrackPolyline = true;
       if (trackLeaveTimer) {
@@ -3811,7 +3812,7 @@ class MapManager {
         if (orig.target.closest('.leaflet-control, #map-context-menu, #map-paste-coords-modal, #map-bottom-dock, #map-world-search-box, .floating-window')) {
           return;
         }
-        if (orig.target.closest('.leaflet-marker-icon') && window.GpxCreatorEditorInstance && window.GpxCreatorEditorInstance.mode === 'create') {
+        if (orig.target.closest('.leaflet-marker-icon') && window.GpxCreatorEditorInstance && (window.GpxCreatorEditorInstance.mode === 'create' || window.GpxCreatorEditorInstance._isAppendTrackMode)) {
           return;
         }
       }
@@ -8757,6 +8758,7 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
     };
 
     const handleTrackClick = (e) => {
+      if (window.GpxCreatorEditorInstance && window.GpxCreatorEditorInstance._isAppendTrackMode) return;
       L.DomEvent.stopPropagation(e);
       this._isOverTrackPolyline = true;
       if (standaloneLeaveTimer) {

@@ -33,6 +33,20 @@ class GpxCreatorEditor {
     this.editHistory = [];            // Historique pour annulation (Ctrl+Z)
     this._undoToastTimer = null;
 
+    // État Prolongement / Rajout à la trace
+    this._isAppendTrackMode = false;
+    this._appendAnchor = 'end'; // 'end' | 'start'
+    this._appendBaseCoords = [];
+    this._appendWaypoints = []; // [{ lat, lon, ele, autoRoute, legCoords, marker }]
+    this._appendAnchorMarkers = [];
+    this._appendPreviewPolyline = null;
+    this._appendLoopClosed = false;
+    this._appendLoopReturnMode = null; // 'direct' | 'scenic' | 'straight' | null
+    this._appendLoopReturnCoords = [];
+    this._editReturnPreviewLayers = [];
+    this._isProcessingAppend = false;
+    this._isDraggingAppendPoint = false;
+
     // Service BRouter
     this.brouterBase = 'https://brouter.de/brouter';
     this.routingProfile = 'hiking-mountain';
@@ -1485,7 +1499,8 @@ class GpxCreatorEditor {
       hud.classList.remove('hidden');
     }
 
-    // Nettoyer les poignées, l'ajout de waypoints et le mode découpe
+    // Nettoyer les poignées, l'ajout de tronçon, l'ajout de waypoints et le mode découpe
+    this.stopAppendTrackMode(true);
     this.stopAddWaypointMode();
     this.stopBoxCutMode();
     this.clearEditHandles();
@@ -1558,6 +1573,9 @@ class GpxCreatorEditor {
             this.mapManager.syncWaypointVisibility();
           }
         }
+      }
+      if (window.App && window.App.selectedHike === this.editingTrack && typeof window.App.showHikePreviewPanel === 'function') {
+        try { window.App.showHikePreviewPanel(this.editingTrack); } catch (e) {}
       }
     }
 
@@ -1740,8 +1758,11 @@ class GpxCreatorEditor {
       <div id="gpx-editor-body-content">
 
       <div class="text-xs text-slate-300 mb-2.5 bg-slate-800/80 p-2 rounded-xl flex items-center justify-between gap-2 border border-slate-700/60 flex-wrap">
-        <span id="gpx-editor-tip" class="leading-tight">👉 <strong>Faites glisser une poignée</strong>, ajoutez un <strong>Waypoint</strong> ou <strong>Supprimer zone</strong>.</span>
+        <span id="gpx-editor-tip" class="leading-tight">👉 <strong>Faites glisser une poignée</strong>, <strong>Rajoutez à la trace</strong>, ajoutez un <strong>Waypoint</strong> ou <strong>Supprimer zone</strong>.</span>
         <div class="flex items-center gap-1.5 ml-auto flex-wrap">
+          <button id="btn-append-edit-track" type="button" class="px-2.5 py-1 bg-sky-900/85 hover:bg-sky-800 border border-sky-500/80 text-sky-200 hover:text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer" title="Prolonger l'itinéraire (auto-routage ou ligne droite) ou fermer une boucle vers le départ">
+            <span>➕</span> <span>Rajouter à la trace</span>
+          </button>
           <button id="btn-add-edit-waypoint" type="button" class="px-2.5 py-1 bg-indigo-900/80 hover:bg-indigo-800 border border-indigo-600/80 text-indigo-200 hover:text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer" title="Ajouter un waypoint (étape/POI) en cliquant sur la trace">
             <span>📍</span> <span>+ Waypoint</span>
           </button>
@@ -1754,8 +1775,8 @@ class GpxCreatorEditor {
           <button id="btn-box-cut-track" type="button" class="px-2.5 py-1 bg-rose-950/80 hover:bg-rose-900 border border-rose-700/80 text-rose-300 hover:text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer" title="Sélectionner une portion de trace à supprimer avec un rectangle (clic maintenu + glisser)">
             <span>✂️</span> <span>Supprimer zone</span>
           </button>
-          <button id="btn-toggle-edit-autoroute" type="button" class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${this.editAutoRoute ? 'bg-violet-600 text-white' : 'bg-slate-700 text-slate-300'}" title="Activer/désactiver l'auto-routage sur les sentiers voisins">
-            ${this.editAutoRoute ? '🥾 Auto-routage : OUI' : '📏 Glisser simple'}
+          <button id="btn-toggle-edit-autoroute" type="button" class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${this.editAutoRoute ? 'bg-violet-600 text-white' : 'bg-slate-700 text-slate-300'}" title="Basculer entre suivi des sentiers (Auto-routage) et Ligne Droite">
+            ${this.editAutoRoute ? '🥾 Auto-routage : OUI' : '📏 Ligne Droite'}
           </button>
           <button id="btn-toggle-edit-heritage" type="button" class="px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${this.mapManager?.heritageActive ? 'bg-amber-600 text-white ring-2 ring-amber-300 shadow-sm' : 'bg-slate-700 text-amber-200 hover:text-white'} flex items-center gap-1 cursor-pointer" onclick="window.MapManagerInstance?.toggleHeritageCuriosities()" title="Afficher les monuments et curiosités avec halos clignotants">
             <span>🏛️</span> <span>${this.mapManager?.heritageActive ? `Patrimoine (${this.mapManager?._heritageCount || 0})` : 'Patrimoine'}</span>
@@ -1776,6 +1797,36 @@ class GpxCreatorEditor {
         <span class="text-[11px] text-slate-400 font-semibold truncate max-w-[200px]" title="${this.editingTrack?.name || ''}">
           ${this.editingTrack?.name || 'Trace en cours'}
         </span>
+      </div>
+
+      <!-- Panneau interactif « Rajouter à la trace » -->
+      <div id="gpx-edit-append-panel" class="mb-2 p-2 bg-sky-950/90 border-2 border-sky-500/80 rounded-xl text-xs text-white hidden shadow-xl">
+        <div class="flex items-center justify-between gap-1.5 flex-wrap mb-1.5">
+          <div class="flex items-center gap-1">
+            <span class="text-[10px] font-bold text-sky-300 uppercase">Depuis :</span>
+            <button id="btn-append-anchor-end" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-black transition cursor-pointer bg-sky-600 text-white border border-sky-300" title="Prolonger depuis le point d'arrivée actuel (A)">Fin (A)</button>
+            <button id="btn-append-anchor-start" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer bg-slate-800 text-slate-300 border border-slate-700 hover:text-white" title="Prolonger avant le point de départ actuel (D)">Début (D)</button>
+          </div>
+          <div class="flex items-center gap-1.5 flex-wrap">
+            <button id="btn-append-toggle-autoroute" type="button" class="px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider transition cursor-pointer ${this.editAutoRoute ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-200'}" title="Basculer entre suivi des sentiers (Auto-routage) et tracé en ligne droite pour le prochain tronçon">
+              ${this.editAutoRoute ? '🥾 Auto-routage : OUI' : '📏 Ligne Droite'}
+            </button>
+            <button id="btn-edit-close-loop" type="button" class="px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer" title="Refermer l'itinéraire en boucle vers l'autre extrémité">
+              <span>🔄</span> <span>Fermer la boucle</span>
+            </button>
+          </div>
+        </div>
+
+        <div id="gpx-edit-return-choices-panel" class="mb-2 p-2 bg-emerald-950/95 border border-emerald-500 rounded-lg text-xs text-white hidden"></div>
+
+        <div id="gpx-edit-append-list" class="bg-slate-950/80 p-1.5 rounded-lg border border-slate-800 text-[11px] flex items-center gap-1 flex-wrap max-h-20 overflow-y-auto mb-2"></div>
+
+        <div class="flex items-center justify-between gap-2 text-[10px] text-sky-200">
+          <span class="leading-tight">👆 Cliquez sur la carte pour prolonger • Glissez <strong>+1/+2</strong> • Clic droit = supprimer</span>
+          <button id="btn-finish-append-track" type="button" class="px-2.5 py-1 bg-sky-600 hover:bg-sky-500 text-white rounded-lg text-[10px] font-black whitespace-nowrap cursor-pointer shadow">
+            ✓ Terminer l'ajout
+          </button>
+        </div>
       </div>
 
       <!-- Bandeau interactif de reconnexion de tronçon coupé -->
@@ -1815,7 +1866,7 @@ class GpxCreatorEditor {
         </button>
       </div>
 
-      <div class="text-[11px] text-violet-200 mt-2 bg-violet-950/70 px-3 py-1.5 rounded-xl border border-violet-800/80 flex items-center justify-between gap-2">
+      <div id="gpx-editor-bottom-hint" class="text-[11px] text-violet-200 mt-2 bg-violet-950/70 px-3 py-1.5 rounded-xl border border-violet-800/80 flex items-center justify-between gap-2">
         <span class="leading-tight">🖐️ <strong>Glissez une poignée</strong> ou <strong>supprimez une zone par rectangle</strong>.</span>
         <span class="text-[10px] text-violet-300 font-semibold whitespace-nowrap">Annuler : <strong>Ctrl+Z</strong></span>
       </div>
@@ -1851,22 +1902,929 @@ class GpxCreatorEditor {
         }
       }
     });
+    document.getElementById('btn-append-edit-track')?.addEventListener('click', () => this.toggleAppendTrackMode());
+    document.getElementById('btn-append-anchor-end')?.addEventListener('click', () => this.setAppendAnchor('end'));
+    document.getElementById('btn-append-anchor-start')?.addEventListener('click', () => this.setAppendAnchor('start'));
+    document.getElementById('btn-append-toggle-autoroute')?.addEventListener('click', () => this.setEditAutoRoute(!this.editAutoRoute));
+    document.getElementById('btn-edit-close-loop')?.addEventListener('click', () => {
+      if (this._appendLoopClosed) {
+        this.reopenEditLoop();
+      } else {
+        this.previewEditReturnRoutes();
+      }
+    });
+    document.getElementById('btn-finish-append-track')?.addEventListener('click', () => this.stopAppendTrackMode());
     document.getElementById('btn-add-edit-waypoint')?.addEventListener('click', () => this.toggleAddWaypointMode());
     document.getElementById('btn-toggle-edit-wp-names')?.addEventListener('click', () => this.toggleEditWaypointNames());
     document.getElementById('btn-toggle-edit-wp-coords')?.addEventListener('click', () => this.toggleEditWaypointCoords());
     document.getElementById('btn-box-cut-track')?.addEventListener('click', () => this.toggleBoxCutMode());
     document.getElementById('btn-reconnect-split-track')?.addEventListener('click', () => this.reconnectCutParts());
-    document.getElementById('btn-toggle-edit-autoroute')?.addEventListener('click', () => {
-      this.editAutoRoute = !this.editAutoRoute;
-      const b = document.getElementById('btn-toggle-edit-autoroute');
-      if (b) {
-        b.className = `px-2 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${this.editAutoRoute ? 'bg-violet-600 text-white' : 'bg-slate-700 text-slate-300'}`;
-        b.innerHTML = this.editAutoRoute ? '🥾 Auto-routage : OUI' : '📏 Glisser simple';
-      }
-    });
+    document.getElementById('btn-toggle-edit-autoroute')?.addEventListener('click', () => this.setEditAutoRoute(!this.editAutoRoute));
     document.getElementById('btn-undo-edit-point')?.addEventListener('click', () => this.undoLastEditOperation());
     document.getElementById('btn-reset-edited-track')?.addEventListener('click', () => this.resetEditTrack());
     document.getElementById('btn-export-edited-gpx')?.addEventListener('click', () => this.exportEditedGpx());
+  }
+
+  setEditAutoRoute(enabled) {
+    this.editAutoRoute = !!enabled;
+    const b = document.getElementById('btn-toggle-edit-autoroute');
+    if (b) {
+      b.className = `px-2.5 py-1 rounded-lg text-[10px] font-black uppercase tracking-wider transition ${this.editAutoRoute ? 'bg-violet-600 text-white' : 'bg-slate-700 text-slate-300'}`;
+      b.innerHTML = this.editAutoRoute ? '🥾 Auto-routage : OUI' : '📏 Ligne Droite';
+    }
+    const bApp = document.getElementById('btn-append-toggle-autoroute');
+    if (bApp) {
+      bApp.className = `px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider transition cursor-pointer ${this.editAutoRoute ? 'bg-emerald-600 text-white' : 'bg-slate-700 text-slate-200'}`;
+      bApp.innerHTML = this.editAutoRoute ? '🥾 Auto-routage : OUI' : '📏 Ligne Droite';
+    }
+  }
+
+  resetEditTrack() {
+    if (!this.editingTrack || !this.originalCoords || this.originalCoords.length < 2) return;
+    this.saveEditHistorySnapshot();
+    if (this._isAppendTrackMode) this.stopAppendTrackMode(true);
+    if (this._isBoxCutMode) this.stopBoxCutMode();
+    if (this._isAddWaypointMode) this.stopAddWaypointMode();
+    this.clearEditReturnPreviews();
+    this.clearGapDashedLine();
+    const reconnectBar = document.getElementById('gpx-edit-reconnect-bar');
+    if (reconnectBar) reconnectBar.classList.add('hidden');
+    this._lastCutPart1End = null;
+    this._lastCutPart2Start = null;
+    this._lastCutIndex = null;
+    this.currentEditCoords = JSON.parse(JSON.stringify(this.originalCoords));
+    this.updateEditedTrackDisplay();
+    this.showUndoFeedback("↺ Tracé d'origine rétabli (Ctrl+Z pour annuler)");
+  }
+
+  toggleAppendTrackMode() {
+    if (this._isAppendTrackMode) {
+      this.stopAppendTrackMode();
+    } else {
+      this.startAppendTrackMode();
+    }
+  }
+
+  startAppendTrackMode() {
+    if (!this.map || !this.currentEditCoords || this.currentEditCoords.length < 2) return;
+    if (this._isBoxCutMode) this.stopBoxCutMode();
+    if (this._isAddWaypointMode) this.stopAddWaypointMode();
+
+    const reconnectBar = document.getElementById('gpx-edit-reconnect-bar');
+    if (reconnectBar) reconnectBar.classList.add('hidden');
+    this.clearGapDashedLine();
+
+    this._isAppendTrackMode = true;
+    this._appendAnchor = 'end';
+    this._appendBaseCoords = JSON.parse(JSON.stringify(this.currentEditCoords));
+    this._appendWaypoints = [];
+    this._appendLoopClosed = false;
+    this._appendLoopReturnMode = null;
+    this._appendLoopReturnCoords = [];
+    this._isProcessingAppend = false;
+    this._isDraggingAppendPoint = false;
+
+    this.clearEditHandles();
+    if (this.editingTrack) {
+      [this.editingTrack.startMarker, this.editingTrack.endMarker].forEach(m => {
+        const el = m && typeof m.getElement === 'function' ? m.getElement() : null;
+        if (el) el.style.display = 'none';
+      });
+    }
+
+    const btn = document.getElementById('btn-append-edit-track');
+    if (btn) {
+      btn.className = 'px-2.5 py-1 bg-sky-600 text-white border border-sky-300 ring-2 ring-sky-400 rounded-lg text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer';
+      btn.innerHTML = '<span>✓</span> <span>Terminer l\'ajout</span>';
+    }
+    const panel = document.getElementById('gpx-edit-append-panel');
+    if (panel) panel.classList.remove('hidden');
+
+    const bottomHint = document.getElementById('gpx-editor-bottom-hint');
+    if (bottomHint) bottomHint.classList.add('hidden');
+
+    if (this.editFloatingCard && !this.editFloatingCard.dataset.userMoved && window.innerWidth >= 1024) {
+      this.editFloatingCard.classList.remove('left-1/2', '-translate-x-1/2');
+      this.editFloatingCard.style.left = '60px';
+      this.editFloatingCard.style.top = '62px';
+      this.editFloatingCard.style.transform = 'none';
+      this.editFloatingCard.style.maxWidth = '460px';
+      this.editFloatingCard.style.maxHeight = 'calc(100% - 74px)';
+      this.editFloatingCard.style.overflowY = 'auto';
+    }
+
+    const tip = document.getElementById('gpx-editor-tip');
+    if (tip) {
+      tip.innerHTML = '➕ <strong>Mode prolongement actif :</strong> cliquez sur la carte pour ajouter des tronçons ou fermer la boucle.';
+    }
+
+    const container = this.map.getContainer();
+    if (container) container.style.cursor = 'crosshair';
+
+    if (this._onAppendMapClick) {
+      this.map.off('click', this._onAppendMapClick);
+    }
+    this._onAppendMapClick = (e) => {
+      if (e && e.latlng) this.handleAppendMapClick(e.latlng);
+    };
+    this.map.on('click', this._onAppendMapClick);
+
+    this._renderAppendAnchorMarkers();
+    this._updateAppendPanelUI();
+  }
+
+  stopAppendTrackMode(skipHandleRefresh = false) {
+    if (!this._isAppendTrackMode) return;
+    const hadChanges = (this._appendWaypoints && this._appendWaypoints.length > 0) || this._appendLoopClosed;
+    this._isAppendTrackMode = false;
+
+    if (this.map && this._onAppendMapClick) {
+      this.map.off('click', this._onAppendMapClick);
+      this._onAppendMapClick = null;
+    }
+    if (this.map) {
+      const container = this.map.getContainer();
+      if (container) container.style.cursor = '';
+    }
+
+    this.clearEditReturnPreviews();
+    this._clearAppendVisuals();
+
+    if (this.editingTrack) {
+      [this.editingTrack.startMarker, this.editingTrack.endMarker].forEach(m => {
+        const el = m && typeof m.getElement === 'function' ? m.getElement() : null;
+        if (el) el.style.display = '';
+      });
+    }
+
+    this._appendWaypoints = [];
+    this._appendBaseCoords = [];
+    this._appendLoopClosed = false;
+    this._appendLoopReturnMode = null;
+    this._appendLoopReturnCoords = [];
+
+    const btn = document.getElementById('btn-append-edit-track');
+    if (btn) {
+      btn.className = 'px-2.5 py-1 bg-sky-900/85 hover:bg-sky-800 border border-sky-500/80 text-sky-200 hover:text-white rounded-lg text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer';
+      btn.innerHTML = '<span>➕</span> <span>Rajouter à la trace</span>';
+    }
+    const panel = document.getElementById('gpx-edit-append-panel');
+    if (panel) panel.classList.add('hidden');
+
+    const bottomHint = document.getElementById('gpx-editor-bottom-hint');
+    if (bottomHint) bottomHint.classList.remove('hidden');
+
+    const tip = document.getElementById('gpx-editor-tip');
+    if (tip) {
+      tip.innerHTML = '👉 <strong>Faites glisser une poignée</strong>, <strong>Rajoutez à la trace</strong>, ajoutez un <strong>Waypoint</strong> ou <strong>Supprimer zone</strong>.';
+    }
+
+    if (!skipHandleRefresh) {
+      this.updateEditedTrackDisplay();
+      if (hadChanges) {
+        this.showUndoFeedback('✅ Tronçon ajouté à la trace !');
+      }
+    }
+  }
+
+  _clearAppendVisuals() {
+    if (this._appendWaypoints && this._appendWaypoints.length > 0) {
+      this._appendWaypoints.forEach(wp => {
+        if (wp.marker && this.map) {
+          try { this.map.removeLayer(wp.marker); } catch (e) {}
+        }
+      });
+    }
+    if (this._appendAnchorMarkers && this._appendAnchorMarkers.length > 0) {
+      this._appendAnchorMarkers.forEach(m => {
+        if (m && this.map) {
+          try { this.map.removeLayer(m); } catch (e) {}
+        }
+      });
+    }
+    this._appendAnchorMarkers = [];
+    if (this._appendPreviewPolyline && this.map) {
+      try { this.map.removeLayer(this._appendPreviewPolyline); } catch (e) {}
+      this._appendPreviewPolyline = null;
+    }
+  }
+
+  setAppendAnchor(anchor) {
+    if (!this._isAppendTrackMode || (anchor !== 'end' && anchor !== 'start')) return;
+    if (anchor === this._appendAnchor) return;
+
+    this.clearEditReturnPreviews();
+
+    if ((this._appendWaypoints && this._appendWaypoints.length > 0) || this._appendLoopClosed) {
+      this.saveEditHistorySnapshot();
+      this._appendBaseCoords = JSON.parse(JSON.stringify(this.currentEditCoords || this._appendBaseCoords));
+      this._clearAppendVisuals();
+      this._appendWaypoints = [];
+      this._appendLoopClosed = false;
+      this._appendLoopReturnMode = null;
+      this._appendLoopReturnCoords = [];
+    }
+
+    this._appendAnchor = anchor;
+    this._renderAppendAnchorMarkers();
+    this._updateAppendPanelUI();
+  }
+
+  _renderAppendAnchorMarkers() {
+    if (this._appendAnchorMarkers && this._appendAnchorMarkers.length > 0) {
+      this._appendAnchorMarkers.forEach(m => {
+        if (m && this.map) {
+          try { this.map.removeLayer(m); } catch (e) {}
+        }
+      });
+    }
+    this._appendAnchorMarkers = [];
+    if (!this.map || !this._isAppendTrackMode || !this.currentEditCoords || this.currentEditCoords.length < 2) return;
+
+    const first = this.currentEditCoords[0];
+    const last = this.currentEditCoords[this.currentEditCoords.length - 1];
+    const openDist = this.haversineDistance(first[0], first[1], last[0], last[1]);
+    const isAlreadyLoop = openDist < 25 || this._appendLoopClosed;
+
+    const buildPin = (coord, letter, bg, ring, titleText, badgeText) => {
+      return L.marker([coord[0], coord[1]], {
+        zIndexOffset: 900,
+        icon: L.divIcon({
+          className: 'append-anchor-pin',
+          html: `
+            <div style="position:relative; width:28px; height:28px;">
+              <div style="background:${bg}; color:white; width:28px; height:28px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:12px; border:2.5px solid white; box-shadow:0 0 0 2px ${ring}, 0 3px 8px rgba(0,0,0,0.45); cursor:pointer;" title="${this.escapeHtml(titleText)}">
+                ${letter}
+              </div>
+              <div style="position:absolute; left:31px; top:3px; white-space:nowrap; background:rgba(15,23,42,0.92); color:#f8fafc; font-size:10px; font-weight:800; padding:1px 6px; border-radius:6px; border:1px solid ${ring}; pointer-events:none;">
+                ${this.escapeHtml(badgeText)}
+              </div>
+            </div>
+          `,
+          iconSize: [28, 28],
+          iconAnchor: [14, 14]
+        })
+      }).addTo(this.map);
+    };
+
+    const startBadge = this._appendAnchor === 'start'
+      ? (this._appendLoopClosed ? '🏁 Boucle fermée' : 'Départ D (actif)')
+      : (!isAlreadyLoop ? 'D • Cliquer = boucle' : 'Départ D');
+    const startMarker = buildPin(
+      first,
+      this._appendLoopClosed ? '🏁' : 'D',
+      '#10b981',
+      this._appendAnchor === 'start' ? '#38bdf8' : '#10b981',
+      'Point de départ D de la trace',
+      startBadge
+    );
+    startMarker.on('click', (e) => {
+      if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+      if (this._appendAnchor === 'end' && !isAlreadyLoop) {
+        this.previewEditReturnRoutes();
+      } else if (this._appendLoopClosed) {
+        this.showUndoFeedback('🏁 Boucle déjà fermée (utilisez « Rouvrir la boucle » pour modifier).');
+      }
+    });
+    this._appendAnchorMarkers.push(startMarker);
+
+    if (openDist >= 15) {
+      const endBadge = this._appendAnchor === 'end'
+        ? (this._appendWaypoints.length > 0 ? 'Arrivée actuelle' : 'Fin A (actif)')
+        : (!isAlreadyLoop ? 'A • Cliquer = boucle' : 'Fin A');
+      const endMarker = buildPin(
+        last,
+        'A',
+        '#ef4444',
+        this._appendAnchor === 'end' ? '#38bdf8' : '#ef4444',
+        'Extrémité fin A de la trace',
+        endBadge
+      );
+      endMarker.on('click', (e) => {
+        if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+        if (this._appendAnchor === 'start' && !isAlreadyLoop) {
+          this.previewEditReturnRoutes();
+        }
+      });
+      this._appendAnchorMarkers.push(endMarker);
+    }
+  }
+
+  _concatCoords(a, b) {
+    const res = Array.isArray(a) ? [...a] : [];
+    if (!Array.isArray(b) || b.length === 0) return res;
+    if (res.length === 0) return [...b];
+    const last = res[res.length - 1];
+    const first = b[0];
+    const d = this.haversineDistance(last[0], last[1], first[0], first[1]);
+    if (d < 15) {
+      res.push(...b.slice(1));
+    } else {
+      res.push(...b);
+    }
+    return res;
+  }
+
+  async _ensureLegElevations(legCoords, p1, p2) {
+    if (!legCoords || legCoords.length === 0) return [];
+    let enriched = await this.enrichElevations(legCoords);
+    if (!enriched || enriched.length === 0) enriched = legCoords;
+
+    const hasEle = enriched.some(c => Math.abs(c[2] || 0) > 1);
+    const z1 = Number(p1?.ele || 0);
+    const z2 = Number(p2?.ele || 0);
+    if (!hasEle && (Math.abs(z1) > 1 || Math.abs(z2) > 1)) {
+      const startZ = Math.abs(z1) > 1 ? z1 : z2;
+      const endZ = Math.abs(z2) > 1 ? z2 : z1;
+      const cum = [0];
+      for (let i = 1; i < enriched.length; i++) {
+        cum.push(cum[i - 1] + this.haversineDistance(enriched[i - 1][0], enriched[i - 1][1], enriched[i][0], enriched[i][1]));
+      }
+      const total = cum[cum.length - 1] || 0;
+      enriched = enriched.map((c, idx) => {
+        const ratio = total > 0 ? (cum[idx] / total) : (enriched.length > 1 ? idx / (enriched.length - 1) : 0);
+        return [c[0], c[1], Math.round((startZ + ratio * (endZ - startZ)) * 10) / 10];
+      });
+    }
+    return enriched;
+  }
+
+  _snapLegEnds(leg, p1, p2) {
+    if (!Array.isArray(leg) || leg.length < 2) {
+      return [
+        [Number(p1.lat), Number(p1.lon), 0],
+        [Number(p2.lat), Number(p2.lon), 0]
+      ];
+    }
+    const out = leg.map(c => [Number(c[0]), Number(c[1]), Number(c[2] || 0)]);
+    const dStart = this.haversineDistance(out[0][0], out[0][1], p1.lat, p1.lon);
+    if (dStart > 5) {
+      out.unshift([Number(p1.lat), Number(p1.lon), out[0][2] || 0]);
+    } else {
+      out[0] = [Number(p1.lat), Number(p1.lon), out[0][2] || 0];
+    }
+    const dEnd = this.haversineDistance(out[out.length - 1][0], out[out.length - 1][1], p2.lat, p2.lon);
+    if (dEnd > 5) {
+      out.push([Number(p2.lat), Number(p2.lon), out[out.length - 1][2] || 0]);
+    } else {
+      out[out.length - 1] = [Number(p2.lat), Number(p2.lon), out[out.length - 1][2] || 0];
+    }
+    return out;
+  }
+
+  async _computeAppendLeg(p1, p2, useAutoRoute) {
+    let raw = null;
+    if (useAutoRoute) {
+      try {
+        raw = await this.querySingleLeg(p1, p2);
+      } catch (e) {}
+    }
+    const leg = this._snapLegEnds(raw, p1, p2);
+    return await this._ensureLegElevations(leg, p1, p2);
+  }
+
+  _buildAppendPointIcon(idx, autoRoute) {
+    const bg = autoRoute ? '#0284c7' : '#f59e0b';
+    const tag = `+${idx + 1}`;
+    return L.divIcon({
+      className: 'custom-append-point-pin',
+      html: `
+        <div style="background:${bg}; color:white; width:26px; height:26px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:900; font-size:10.5px; border:2.5px solid white; box-shadow:0 3px 8px rgba(0,0,0,0.5); cursor:grab;" title="Point ajouté ${tag} (${autoRoute ? 'Auto-routage' : 'Ligne droite'}) • Glisser pour déplacer • Clic droit = supprimer">
+          ${tag}
+        </div>
+      `,
+      iconSize: [26, 26],
+      iconAnchor: [13, 13]
+    });
+  }
+
+  _bindAppendPointPopup(wp) {
+    if (!wp || !wp.marker) return;
+    const idx = this._appendWaypoints.indexOf(wp);
+    if (idx === -1) return;
+    const modeLabel = wp.autoRoute ? '🥾 Auto-routage (sentiers)' : '📏 Ligne droite';
+    const nextBtnLabel = wp.autoRoute ? '📏 Passer en Ligne droite' : '🥾 Passer en Auto-routage';
+
+    wp.marker.bindPopup(`
+      <div style="font-family:sans-serif; text-align:left; min-width:190px; padding:3px;">
+        <div style="font-weight:900; color:#0284c7; font-size:13px; margin-bottom:4px;">➕ Tronçon +${idx + 1}</div>
+        <div style="font-size:11px; color:#334155; margin-bottom:8px;">Mode actuel : <strong>${modeLabel}</strong></div>
+        <div style="display:flex; flex-direction:column; gap:5px;">
+          <button type="button" class="btn-toggle-append-leg-mode" style="background:#0f172a; color:#ffffff; border:none; padding:5px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">${nextBtnLabel}</button>
+          <button type="button" class="btn-delete-append-pt" style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:5px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">🗑️ Supprimer ce point</button>
+        </div>
+      </div>
+    `, { offset: [0, -12] });
+
+    wp.marker.off('popupopen');
+    wp.marker.on('popupopen', (popEvt) => {
+      const popEl = popEvt.popup.getElement();
+      if (!popEl) return;
+      const toggleBtn = popEl.querySelector('.btn-toggle-append-leg-mode');
+      const delBtn = popEl.querySelector('.btn-delete-append-pt');
+      if (toggleBtn) {
+        toggleBtn.onclick = (be) => {
+          be.stopPropagation();
+          wp.marker.closePopup();
+          const curIdx = this._appendWaypoints.indexOf(wp);
+          if (curIdx !== -1) this.toggleAppendPointMode(curIdx);
+        };
+      }
+      if (delBtn) {
+        delBtn.onclick = (de) => {
+          de.stopPropagation();
+          wp.marker.closePopup();
+          this.removeAppendPoint(wp);
+        };
+      }
+    });
+  }
+
+  _createAppendPointObject(lat, lon, autoRoute = true, cachedLegCoords = null) {
+    const wp = {
+      lat: Number(lat),
+      lon: Number(lon),
+      ele: 0,
+      autoRoute: autoRoute !== false,
+      legCoords: cachedLegCoords || null,
+      marker: null
+    };
+
+    const idx = this._appendWaypoints.length;
+    const marker = L.marker([wp.lat, wp.lon], {
+      draggable: true,
+      zIndexOffset: 1000,
+      icon: this._buildAppendPointIcon(idx, wp.autoRoute)
+    }).addTo(this.map);
+
+    wp.marker = marker;
+
+    marker.on('dragstart', (e) => {
+      this._isDraggingAppendPoint = true;
+      this.saveEditHistorySnapshot();
+      if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+    });
+
+    marker.on('drag', (e) => {
+      const pos = e.target.getLatLng();
+      wp.lat = pos.lat;
+      wp.lon = pos.lng;
+    });
+
+    marker.on('dragend', async (e) => {
+      const pos = e.target.getLatLng();
+      wp.lat = pos.lat;
+      wp.lon = pos.lng;
+      const curIdx = this._appendWaypoints.indexOf(wp);
+      wp.legCoords = null;
+      if (curIdx !== -1 && curIdx + 1 < this._appendWaypoints.length) {
+        this._appendWaypoints[curIdx + 1].legCoords = null;
+      }
+      if (this._appendLoopClosed) {
+        this._appendLoopReturnCoords = [];
+      }
+      this.clearEditReturnPreviews();
+      await this._rebuildAppendedTrack(false);
+      setTimeout(() => { this._isDraggingAppendPoint = false; }, 350);
+    });
+
+    marker.on('mousedown', (e) => {
+      if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+    });
+
+    marker.on('click', (e) => {
+      if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+      this._bindAppendPointPopup(wp);
+      marker.openPopup();
+    });
+
+    marker.on('contextmenu', (e) => {
+      if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+      this.removeAppendPoint(wp);
+    });
+
+    return wp;
+  }
+
+  async handleAppendMapClick(latlng) {
+    if (!this._isAppendTrackMode || !this.map || this._isDraggingAppendPoint || this._isProcessingAppend) return;
+
+    if (this._appendLoopClosed) {
+      this.showUndoFeedback('🏁 La boucle est fermée. Cliquez sur « Rouvrir la boucle » pour continuer.');
+      return;
+    }
+
+    if (this.currentEditCoords && this.currentEditCoords.length >= 2) {
+      const first = this.currentEditCoords[0];
+      const last = this.currentEditCoords[this.currentEditCoords.length - 1];
+      const openDist = this.haversineDistance(first[0], first[1], last[0], last[1]);
+      const targetCoord = this._appendAnchor === 'start' ? last : first;
+      const clickDist = this.map.distance([latlng.lat, latlng.lng], [targetCoord[0], targetCoord[1]]);
+      if (openDist >= 25 && clickDist <= 35) {
+        await this.previewEditReturnRoutes();
+        return;
+      }
+    }
+
+    this.saveEditHistorySnapshot();
+    this.clearEditReturnPreviews();
+
+    const wp = this._createAppendPointObject(latlng.lat, latlng.lng, this.editAutoRoute);
+    this._appendWaypoints.push(wp);
+    await this._rebuildAppendedTrack(false);
+  }
+
+  async toggleAppendPointMode(idx) {
+    if (!this._appendWaypoints || !this._appendWaypoints[idx]) return;
+    this.saveEditHistorySnapshot();
+    this._appendWaypoints[idx].autoRoute = !this._appendWaypoints[idx].autoRoute;
+    this._appendWaypoints[idx].legCoords = null;
+    await this._rebuildAppendedTrack(false);
+    this.showUndoFeedback(this._appendWaypoints[idx].autoRoute ? `Tronçon +${idx + 1} basculé en Auto-routage` : `Tronçon +${idx + 1} basculé en Ligne droite`);
+  }
+
+  async removeAppendPoint(wp) {
+    if (!wp || !this._appendWaypoints) return;
+    const idx = this._appendWaypoints.indexOf(wp);
+    if (idx === -1) return;
+    this.saveEditHistorySnapshot();
+    if (wp.marker && this.map) {
+      try { this.map.removeLayer(wp.marker); } catch (e) {}
+    }
+    this._appendWaypoints.splice(idx, 1);
+    if (this._appendWaypoints[idx]) {
+      this._appendWaypoints[idx].legCoords = null;
+    }
+    if (this._appendLoopClosed && idx >= this._appendWaypoints.length) {
+      this._appendLoopReturnCoords = [];
+    }
+    this.clearEditReturnPreviews();
+    await this._rebuildAppendedTrack(false);
+    this.showUndoFeedback('Point ajouté retiré');
+  }
+
+  _updateAppendPreviewOverlay(overlayCoords) {
+    if (this._appendPreviewPolyline && this.map) {
+      try { this.map.removeLayer(this._appendPreviewPolyline); } catch (e) {}
+      this._appendPreviewPolyline = null;
+    }
+    if (this.map && this._isAppendTrackMode && overlayCoords && overlayCoords.length >= 2) {
+      this._appendPreviewPolyline = L.polyline(
+        overlayCoords.map(c => [c[0], c[1]]),
+        { color: '#06b6d4', weight: 4, dashArray: '8, 6', opacity: 0.95, interactive: false }
+      ).addTo(this.map);
+    }
+  }
+
+  _updateAppendPanelUI() {
+    const btnEnd = document.getElementById('btn-append-anchor-end');
+    const btnStart = document.getElementById('btn-append-anchor-start');
+    if (btnEnd && btnStart) {
+      if (this._appendAnchor === 'end') {
+        btnEnd.className = 'px-2 py-0.5 rounded-md text-[10px] font-black transition cursor-pointer bg-sky-600 text-white border border-sky-300';
+        btnStart.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer bg-slate-800 text-slate-300 border border-slate-700 hover:text-white';
+      } else {
+        btnStart.className = 'px-2 py-0.5 rounded-md text-[10px] font-black transition cursor-pointer bg-sky-600 text-white border border-sky-300';
+        btnEnd.className = 'px-2 py-0.5 rounded-md text-[10px] font-bold transition cursor-pointer bg-slate-800 text-slate-300 border border-slate-700 hover:text-white';
+      }
+    }
+
+    const loopBtn = document.getElementById('btn-edit-close-loop');
+    if (loopBtn) {
+      const coords = this.currentEditCoords || [];
+      const openDist = coords.length >= 2 ? this.haversineDistance(coords[0][0], coords[0][1], coords[coords.length - 1][0], coords[coords.length - 1][1]) : 0;
+      if (this._appendLoopClosed) {
+        loopBtn.disabled = false;
+        loopBtn.className = 'px-2 py-0.5 bg-sky-700 hover:bg-sky-600 text-white rounded-md text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer';
+        loopBtn.innerHTML = '<span>🔓</span> <span>Rouvrir la boucle</span>';
+        loopBtn.title = 'Supprimer le raccord de fermeture pour continuer à prolonger';
+      } else if (openDist < 25) {
+        loopBtn.disabled = true;
+        loopBtn.className = 'px-2 py-0.5 bg-slate-700 text-slate-400 rounded-md text-[10px] font-black uppercase tracking-wider flex items-center gap-1 opacity-60 cursor-not-allowed';
+        loopBtn.innerHTML = '<span>🏁</span> <span>Déjà en boucle</span>';
+        loopBtn.title = 'L\'itinéraire forme déjà une boucle fermée';
+      } else {
+        loopBtn.disabled = false;
+        loopBtn.className = 'px-2 py-0.5 bg-emerald-600 hover:bg-emerald-500 text-white rounded-md text-[10px] font-black uppercase tracking-wider transition flex items-center gap-1 shadow-sm cursor-pointer';
+        loopBtn.innerHTML = '<span>🔄</span> <span>Fermer la boucle</span>';
+        loopBtn.title = 'Refermer l\'itinéraire en boucle vers l\'autre extrémité';
+      }
+    }
+
+    const listEl = document.getElementById('gpx-edit-append-list');
+    if (listEl) {
+      const anchorBadge = `<span class="px-1.5 py-0.5 rounded bg-slate-800 border border-slate-600 text-slate-200 text-[10px] font-bold">${this._appendAnchor === 'start' ? 'Départ D' : 'Fin A'}</span>`;
+      if (this._appendWaypoints.length === 0 && !this._appendLoopClosed) {
+        listEl.innerHTML = `${anchorBadge}<span class="text-slate-400 italic ml-1">Cliquez sur la carte pour poser +1, +2… ou fermez la boucle</span>`;
+      } else {
+        let html = '';
+        if (this._appendAnchor === 'start') {
+          for (let i = this._appendWaypoints.length - 1; i >= 0; i--) {
+            const wp = this._appendWaypoints[i];
+            html += `
+              <div class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-900/80 border border-sky-500/70 text-[10px] font-bold text-white">
+                <button type="button" class="btn-append-pill-focus hover:underline cursor-pointer" data-idx="${i}" title="Centrer sur +${i + 1}">+${i + 1}</button>
+                <button type="button" class="btn-append-pill-mode px-1 rounded bg-slate-900/70 hover:bg-slate-800 cursor-pointer" data-idx="${i}" title="Basculer Auto-routage / Ligne droite">${wp.autoRoute ? '🥾' : '📏'}</button>
+                <button type="button" class="btn-append-pill-del text-slate-300 hover:text-rose-300 font-black cursor-pointer" data-idx="${i}" title="Supprimer +${i + 1}">✕</button>
+              </div>
+              <span class="text-sky-400 font-bold">➔</span>
+            `;
+          }
+          html += anchorBadge;
+        } else {
+          html = anchorBadge;
+          this._appendWaypoints.forEach((wp, i) => {
+            html += `<span class="text-sky-400 font-bold">➔</span>`;
+            html += `
+              <div class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-900/80 border border-sky-500/70 text-[10px] font-bold text-white">
+                <button type="button" class="btn-append-pill-focus hover:underline cursor-pointer" data-idx="${i}" title="Centrer sur +${i + 1}">+${i + 1}</button>
+                <button type="button" class="btn-append-pill-mode px-1 rounded bg-slate-900/70 hover:bg-slate-800 cursor-pointer" data-idx="${i}" title="Basculer Auto-routage / Ligne droite">${wp.autoRoute ? '🥾' : '📏'}</button>
+                <button type="button" class="btn-append-pill-del text-slate-300 hover:text-rose-300 font-black cursor-pointer" data-idx="${i}" title="Supprimer +${i + 1}">✕</button>
+              </div>
+            `;
+          });
+        }
+        if (this._appendLoopClosed) {
+          html += `<span class="text-emerald-400 font-bold">➔</span><span class="px-1.5 py-0.5 rounded bg-emerald-900/90 border border-emerald-400 text-emerald-200 text-[10px] font-black">🏁 Boucle fermée</span>`;
+        }
+        listEl.innerHTML = html;
+
+        listEl.querySelectorAll('.btn-append-pill-focus').forEach(b => {
+          b.addEventListener('click', () => {
+            const idx = parseInt(b.getAttribute('data-idx'), 10);
+            const wp = this._appendWaypoints[idx];
+            if (wp && wp.marker && this.map) {
+              this.map.panTo([wp.lat, wp.lon]);
+              this._bindAppendPointPopup(wp);
+              wp.marker.openPopup();
+            }
+          });
+        });
+        listEl.querySelectorAll('.btn-append-pill-mode').forEach(b => {
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(b.getAttribute('data-idx'), 10);
+            if (!isNaN(idx)) this.toggleAppendPointMode(idx);
+          });
+        });
+        listEl.querySelectorAll('.btn-append-pill-del').forEach(b => {
+          b.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const idx = parseInt(b.getAttribute('data-idx'), 10);
+            const wp = this._appendWaypoints[idx];
+            if (wp) this.removeAppendPoint(wp);
+          });
+        });
+      }
+    }
+  }
+
+  async _rebuildAppendedTrack(forceRecalcAll = false) {
+    if (!this._appendBaseCoords || this._appendBaseCoords.length < 2) return;
+    this._isProcessingAppend = true;
+    const statusEl = document.getElementById('gpx-edit-status');
+    if (statusEl) {
+      statusEl.classList.remove('hidden');
+      statusEl.innerHTML = '🔄 <strong>Calcul du tronçon en cours...</strong> Ajustement du tracé et des altitudes.';
+    }
+
+    try {
+      let combined = [];
+      let overlayPts = [];
+
+      if (this._appendAnchor === 'start') {
+        const baseFirst = this._appendBaseCoords[0];
+        const perWp = new Array(this._appendWaypoints.length);
+        for (let i = 0; i < this._appendWaypoints.length; i++) {
+          const curWp = this._appendWaypoints[i];
+          const nextPt = (i === 0)
+            ? { lat: baseFirst[0], lon: baseFirst[1], ele: baseFirst[2] || 0 }
+            : { lat: this._appendWaypoints[i - 1].lat, lon: this._appendWaypoints[i - 1].lon, ele: this._appendWaypoints[i - 1].ele || 0 };
+          if (forceRecalcAll || !curWp.legCoords || curWp.legCoords.length < 2) {
+            curWp.legCoords = await this._computeAppendLeg({ lat: curWp.lat, lon: curWp.lon, ele: curWp.ele || nextPt.ele || 0 }, nextPt, curWp.autoRoute);
+          }
+          curWp.ele = curWp.legCoords[0][2] || nextPt.ele || 0;
+          perWp[i] = curWp.legCoords;
+        }
+        let prefix = [];
+        for (let i = perWp.length - 1; i >= 0; i--) {
+          prefix = this._concatCoords(prefix, perWp[i]);
+        }
+        overlayPts = [...prefix];
+        combined = this._concatCoords(prefix, this._appendBaseCoords);
+      } else {
+        combined = JSON.parse(JSON.stringify(this._appendBaseCoords));
+        for (let i = 0; i < this._appendWaypoints.length; i++) {
+          const curWp = this._appendWaypoints[i];
+          const tail = combined[combined.length - 1];
+          const prevPt = { lat: tail[0], lon: tail[1], ele: tail[2] || 0 };
+          if (forceRecalcAll || !curWp.legCoords || curWp.legCoords.length < 2) {
+            curWp.legCoords = await this._computeAppendLeg(prevPt, { lat: curWp.lat, lon: curWp.lon, ele: curWp.ele || prevPt.ele || 0 }, curWp.autoRoute);
+          }
+          curWp.ele = curWp.legCoords[curWp.legCoords.length - 1][2] || prevPt.ele || 0;
+          combined = this._concatCoords(combined, curWp.legCoords);
+          overlayPts = this._concatCoords(overlayPts, curWp.legCoords);
+        }
+      }
+
+      if (this._appendLoopClosed && combined.length >= 2) {
+        const cLast = combined[combined.length - 1];
+        const cFirst = combined[0];
+        const openDist = this.haversineDistance(cLast[0], cLast[1], cFirst[0], cFirst[1]);
+        if (openDist >= 10) {
+          if (!this._appendLoopReturnCoords || this._appendLoopReturnCoords.length < 2) {
+            const fromPt = { lat: cLast[0], lon: cLast[1], ele: cLast[2] || 0 };
+            const toPt = { lat: cFirst[0], lon: cFirst[1], ele: cFirst[2] || 0 };
+            if (this._appendLoopReturnMode === 'straight') {
+              this._appendLoopReturnCoords = await this._computeAppendLeg(fromPt, toPt, false);
+            } else {
+              const altIdx = this._appendLoopReturnMode === 'scenic' ? 1 : 0;
+              const ret = await this.fetchReturnRoute(fromPt, toPt, this.routingProfile || 'hiking-mountain', altIdx);
+              const snappedRet = this._snapLegEnds(ret, fromPt, toPt);
+              this._appendLoopReturnCoords = await this._ensureLegElevations(snappedRet, fromPt, toPt);
+            }
+          }
+          combined = this._concatCoords(combined, this._appendLoopReturnCoords);
+          overlayPts = this._concatCoords(overlayPts, this._appendLoopReturnCoords);
+        }
+      }
+
+      this.currentEditCoords = combined;
+      this.updateEditedTrackDisplay();
+      this._updateAppendPreviewOverlay(overlayPts);
+
+      this._appendWaypoints.forEach((wp, idx) => {
+        if (wp.marker) {
+          wp.marker.setIcon(this._buildAppendPointIcon(idx, wp.autoRoute));
+          this._bindAppendPointPopup(wp);
+        }
+      });
+
+      this._renderAppendAnchorMarkers();
+      this._updateAppendPanelUI();
+    } catch (err) {
+      console.error('Erreur lors du calcul du tronçon ajouté :', err);
+    } finally {
+      this._isProcessingAppend = false;
+      if (statusEl) statusEl.classList.add('hidden');
+    }
+  }
+
+  clearEditReturnPreviews() {
+    if (this._editReturnPreviewLayers && this._editReturnPreviewLayers.length > 0) {
+      this._editReturnPreviewLayers.forEach(l => {
+        try { if (this.map) this.map.removeLayer(l); } catch (e) {}
+      });
+    }
+    this._editReturnPreviewLayers = [];
+    const panel = document.getElementById('gpx-edit-return-choices-panel');
+    if (panel) panel.classList.add('hidden');
+  }
+
+  async previewEditReturnRoutes() {
+    if (!this._isAppendTrackMode || !this.map || !this.currentEditCoords || this.currentEditCoords.length < 2) return;
+
+    const first = this.currentEditCoords[0];
+    const last = this.currentEditCoords[this.currentEditCoords.length - 1];
+    const openDist = this.haversineDistance(first[0], first[1], last[0], last[1]);
+    if (openDist < 25) {
+      this.showUndoFeedback('🏁 La trace forme déjà une boucle fermée !');
+      return;
+    }
+
+    const fromPt = { lat: last[0], lon: last[1], ele: last[2] || 0 };
+    const toPt = { lat: first[0], lon: first[1], ele: first[2] || 0 };
+
+    if (!this.editAutoRoute) {
+      const straight = await this._computeAppendLeg(fromPt, toPt, false);
+      await this.applyEditReturnRoute(straight, 'straight');
+      return;
+    }
+
+    this.clearEditReturnPreviews();
+    const loopBtn = document.getElementById('btn-edit-close-loop');
+    const origHtml = loopBtn ? loopBtn.innerHTML : '';
+    if (loopBtn) {
+      loopBtn.innerHTML = '<span>⏳</span> <span>Calcul...</span>';
+      loopBtn.disabled = true;
+    }
+
+    try {
+      const [rawDirect, rawScenic, straightCoords] = await Promise.all([
+        this.fetchReturnRoute(fromPt, toPt, this.routingProfile || 'hiking-mountain', 0),
+        this.fetchReturnRoute(fromPt, toPt, this.routingProfile || 'hiking-mountain', 1),
+        this._computeAppendLeg(fromPt, toPt, false)
+      ]);
+
+      const directBase = this._snapLegEnds(rawDirect, fromPt, toPt);
+      const finalDirect = await this._ensureLegElevations(directBase, fromPt, toPt);
+      const finalScenic = (rawScenic && rawScenic.length >= 2)
+        ? await this._ensureLegElevations(this._snapLegEnds(rawScenic, fromPt, toPt), fromPt, toPt)
+        : null;
+
+      const stats1 = this.computeTrackStats(finalDirect);
+      const stats2 = finalScenic ? this.computeTrackStats(finalScenic) : null;
+
+      const latlngs1 = finalDirect.map(c => [c[0], c[1]]);
+      const poly1 = L.polyline(latlngs1, {
+        color: '#10b981', weight: 6, opacity: 0.95, lineCap: 'round', lineJoin: 'round', className: 'cursor-pointer'
+      }).addTo(this.map);
+      const midPt1 = latlngs1[Math.floor(latlngs1.length / 2)] || latlngs1[0];
+      const badge1 = L.marker(midPt1, {
+        icon: L.divIcon({
+          className: 'custom-edit-return-preview-icon',
+          html: `<div class="px-2 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-black text-[11px] shadow-xl border-2 border-white whitespace-nowrap cursor-pointer transform -translate-x-1/2 -translate-y-1/2">🥾 Direct (${stats1.distanceKm.toFixed(2)} km • +${stats1.elevationGain}m)</div>`,
+          iconSize: [0, 0]
+        })
+      }).addTo(this.map);
+      poly1.on('click', () => this.applyEditReturnRoute(finalDirect, 'direct'));
+      badge1.on('click', () => this.applyEditReturnRoute(finalDirect, 'direct'));
+      this._editReturnPreviewLayers.push(poly1, badge1);
+
+      const isDistinct = !!(finalScenic && stats2 && (Math.abs(stats1.distanceKm - stats2.distanceKm) > 0.05 || finalScenic.length !== finalDirect.length));
+      if (isDistinct) {
+        const latlngs2 = finalScenic.map(c => [c[0], c[1]]);
+        const poly2 = L.polyline(latlngs2, {
+          color: '#f59e0b', weight: 6, opacity: 0.95, dashArray: '8, 8', lineCap: 'round', lineJoin: 'round', className: 'cursor-pointer'
+        }).addTo(this.map);
+        const midPt2 = latlngs2[Math.floor(latlngs2.length / 2)] || latlngs2[0];
+        const badge2 = L.marker(midPt2, {
+          icon: L.divIcon({
+            className: 'custom-edit-return-preview-icon',
+            html: `<div class="px-2 py-1 rounded-lg bg-amber-600 hover:bg-amber-500 text-white font-black text-[11px] shadow-xl border-2 border-white whitespace-nowrap cursor-pointer transform -translate-x-1/2 -translate-y-1/2">🌲 Alternatif (${stats2.distanceKm.toFixed(2)} km • +${stats2.elevationGain}m)</div>`,
+            iconSize: [0, 0]
+          })
+        }).addTo(this.map);
+        poly2.on('click', () => this.applyEditReturnRoute(finalScenic, 'scenic'));
+        badge2.on('click', () => this.applyEditReturnRoute(finalScenic, 'scenic'));
+        this._editReturnPreviewLayers.push(poly2, badge2);
+      }
+
+      const panel = document.getElementById('gpx-edit-return-choices-panel');
+      if (panel) {
+        panel.innerHTML = `
+          <div class="font-bold text-emerald-200 mb-1.5 flex items-center justify-between gap-2 text-[11px]">
+            <span>🔄 Choisir le tracé de fermeture vers le départ :</span>
+            <button type="button" id="btn-edit-cancel-return-preview" class="text-emerald-300 hover:text-white font-black cursor-pointer">✕</button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button id="btn-edit-return-direct" type="button" class="flex-1 min-w-[130px] p-1.5 bg-emerald-800/90 hover:bg-emerald-700 border border-emerald-400 rounded-lg text-left cursor-pointer">
+              <div class="font-black text-[11px] text-white flex items-center justify-between">
+                <span>🥾 Chemin 1 : Direct</span><span>${stats1.distanceKm.toFixed(2)} km</span>
+              </div>
+              <div class="text-[10px] text-emerald-200">+${stats1.elevationGain} m D+</div>
+            </button>
+            ${isDistinct ? `
+              <button id="btn-edit-return-scenic" type="button" class="flex-1 min-w-[130px] p-1.5 bg-amber-800/90 hover:bg-amber-700 border border-amber-400 rounded-lg text-left cursor-pointer">
+                <div class="font-black text-[11px] text-white flex items-center justify-between">
+                  <span>🌲 Chemin 2 : Alternatif</span><span>${stats2.distanceKm.toFixed(2)} km</span>
+                </div>
+                <div class="text-[10px] text-amber-200">+${stats2.elevationGain} m D+</div>
+              </button>
+            ` : ''}
+            <button id="btn-edit-return-straight" type="button" class="px-2.5 py-1.5 bg-slate-800 hover:bg-slate-700 border border-slate-500 rounded-lg font-bold text-[10px] text-slate-200 cursor-pointer" title="Fermer directement à vol d'oiseau">
+              📏 Ligne droite
+            </button>
+          </div>
+        `;
+        panel.classList.remove('hidden');
+
+        document.getElementById('btn-edit-cancel-return-preview')?.addEventListener('click', () => this.clearEditReturnPreviews());
+        document.getElementById('btn-edit-return-direct')?.addEventListener('click', () => this.applyEditReturnRoute(finalDirect, 'direct'));
+        document.getElementById('btn-edit-return-scenic')?.addEventListener('click', () => this.applyEditReturnRoute(finalScenic, 'scenic'));
+        document.getElementById('btn-edit-return-straight')?.addEventListener('click', () => this.applyEditReturnRoute(straightCoords, 'straight'));
+      }
+    } catch (err) {
+      console.error('Erreur calcul fermeture de boucle :', err);
+    } finally {
+      if (loopBtn) {
+        loopBtn.innerHTML = origHtml;
+        loopBtn.disabled = false;
+      }
+      this._updateAppendPanelUI();
+    }
+  }
+
+  async applyEditReturnRoute(chosenCoords, mode = 'direct') {
+    if (!chosenCoords || chosenCoords.length < 2) return;
+    this.saveEditHistorySnapshot();
+    this.clearEditReturnPreviews();
+    this._appendLoopClosed = true;
+    this._appendLoopReturnMode = mode;
+    this._appendLoopReturnCoords = chosenCoords;
+    await this._rebuildAppendedTrack(false);
+    this.showUndoFeedback('🏁 Boucle fermée avec succès !');
+  }
+
+  async reopenEditLoop() {
+    if (!this._appendLoopClosed) return;
+    this.saveEditHistorySnapshot();
+    this._appendLoopClosed = false;
+    this._appendLoopReturnMode = null;
+    this._appendLoopReturnCoords = [];
+    this.clearEditReturnPreviews();
+    await this._rebuildAppendedTrack(false);
+    this.showUndoFeedback('🔓 Boucle rouverte.');
   }
 
   toggleBoxCutMode() {
@@ -1878,6 +2836,7 @@ class GpxCreatorEditor {
   }
 
   startBoxCutMode() {
+    if (this._isAppendTrackMode) this.stopAppendTrackMode();
     if (this._isAddWaypointMode) this.stopAddWaypointMode();
     this._isBoxCutMode = true;
     const btn = document.getElementById('btn-box-cut-track');
@@ -2182,10 +3141,28 @@ class GpxCreatorEditor {
   updateEditedTrackDisplay() {
     if (!this.currentEditCoords) return;
     const latlngs = this.currentEditCoords.map(c => [c[0], c[1]]);
-    if (this.editingTrack && this.editingTrack.polyline) {
-      this.editingTrack.polyline.setLatLngs(latlngs);
+    if (this.editingTrack) {
+      if (this.editingTrack.polyline) {
+        this.editingTrack.polyline.setLatLngs(latlngs);
+      }
+      if (this.editingTrack.borderPolyline) {
+        this.editingTrack.borderPolyline.setLatLngs(latlngs);
+      }
+      if (this.editingTrack.hitboxPolyline) {
+        this.editingTrack.hitboxPolyline.setLatLngs(latlngs);
+      }
+      if (latlngs.length >= 1) {
+        if (this.editingTrack.startMarker) {
+          this.editingTrack.startMarker.setLatLng(latlngs[0]);
+        }
+        if (this.editingTrack.endMarker) {
+          this.editingTrack.endMarker.setLatLng(latlngs[latlngs.length - 1]);
+        }
+      }
     }
-    this.generateEditHandles();
+    if (!this._isAppendTrackMode) {
+      this.generateEditHandles();
+    }
     const stats = this.computeTrackStats(this.currentEditCoords);
     if (this.editingTrack) {
       this.editingTrack.distance = stats.distanceKm.toFixed(1);
@@ -2216,10 +3193,27 @@ class GpxCreatorEditor {
   saveEditHistorySnapshot() {
     if (!this.editHistory) this.editHistory = [];
     if (!this.currentEditCoords) return;
-    this.editHistory.push({
+    const entry = {
       coords: JSON.parse(JSON.stringify(this.currentEditCoords)),
       waypoints: JSON.parse(JSON.stringify(this.editWaypoints || []))
-    });
+    };
+    if (this._isAppendTrackMode) {
+      entry.appendState = {
+        anchor: this._appendAnchor,
+        baseCoords: JSON.parse(JSON.stringify(this._appendBaseCoords || [])),
+        loopClosed: !!this._appendLoopClosed,
+        loopReturnMode: this._appendLoopReturnMode || null,
+        loopReturnCoords: JSON.parse(JSON.stringify(this._appendLoopReturnCoords || [])),
+        points: (this._appendWaypoints || []).map(w => ({
+          lat: w.lat,
+          lon: w.lon,
+          ele: w.ele || 0,
+          autoRoute: w.autoRoute !== false,
+          legCoords: w.legCoords ? JSON.parse(JSON.stringify(w.legCoords)) : null
+        }))
+      };
+    }
+    this.editHistory.push(entry);
     if (this.editHistory.length > 30) this.editHistory.shift();
   }
 
@@ -2229,6 +3223,61 @@ class GpxCreatorEditor {
       return;
     }
     const snap = this.editHistory.pop();
+    this.clearEditReturnPreviews();
+    this.clearGapDashedLine();
+
+    if (this._isAppendTrackMode) {
+      if (snap && snap.appendState) {
+        this._clearAppendVisuals();
+        this._appendAnchor = snap.appendState.anchor || 'end';
+        this._appendBaseCoords = snap.appendState.baseCoords || [];
+        this._appendLoopClosed = !!snap.appendState.loopClosed;
+        this._appendLoopReturnMode = snap.appendState.loopReturnMode || null;
+        this._appendLoopReturnCoords = snap.appendState.loopReturnCoords || [];
+        this._appendWaypoints = [];
+
+        const pts = snap.appendState.points || [];
+        pts.forEach(p => {
+          const wp = this._createAppendPointObject(p.lat, p.lon, p.autoRoute !== false, p.legCoords || null);
+          wp.ele = p.ele || 0;
+          this._appendWaypoints.push(wp);
+        });
+        this._appendWaypoints.forEach((wp, idx) => {
+          if (wp.marker) {
+            wp.marker.setIcon(this._buildAppendPointIcon(idx, wp.autoRoute));
+            this._bindAppendPointPopup(wp);
+          }
+        });
+
+        this.currentEditCoords = snap.coords || JSON.parse(JSON.stringify(this._appendBaseCoords));
+
+        // Reconstruire uniquement la polyline cyan d'aperçu à partir des tronçons en cache
+        let overlayPts = [];
+        if (this._appendAnchor === 'start') {
+          for (let i = this._appendWaypoints.length - 1; i >= 0; i--) {
+            if (this._appendWaypoints[i].legCoords) {
+              overlayPts = this._concatCoords(overlayPts, this._appendWaypoints[i].legCoords);
+            }
+          }
+        } else {
+          this._appendWaypoints.forEach(w => {
+            if (w.legCoords) overlayPts = this._concatCoords(overlayPts, w.legCoords);
+          });
+        }
+        if (this._appendLoopClosed && this._appendLoopReturnCoords && this._appendLoopReturnCoords.length > 0) {
+          overlayPts = this._concatCoords(overlayPts, this._appendLoopReturnCoords);
+        }
+        this._updateAppendPreviewOverlay(overlayPts);
+        this.updateEditedTrackDisplay();
+        this._renderAppendAnchorMarkers();
+        this._updateAppendPanelUI();
+        this.showUndoFeedback("Modification annulée (Ctrl+Z)");
+        return;
+      } else {
+        this.stopAppendTrackMode(true);
+      }
+    }
+
     if (Array.isArray(snap)) {
       this.currentEditCoords = snap;
     } else if (snap && snap.coords) {
@@ -2238,7 +3287,6 @@ class GpxCreatorEditor {
         this.renderEditWaypoints();
       }
     }
-    this.clearGapDashedLine();
     this.updateEditedTrackDisplay();
 
     const reconnectBar = document.getElementById('gpx-edit-reconnect-bar');
@@ -2399,6 +3447,7 @@ class GpxCreatorEditor {
   }
 
   startAddWaypointMode() {
+    if (this._isAppendTrackMode) this.stopAppendTrackMode();
     if (this._isBoxCutMode) this.stopBoxCutMode();
     this._isAddWaypointMode = true;
 
@@ -2606,6 +3655,7 @@ class GpxCreatorEditor {
   }
 
   async exportEditedGpx() {
+    if (this._isAppendTrackMode) this.stopAppendTrackMode(true);
     if (!this.editingTrack || !this.currentEditCoords || this.currentEditCoords.length < 2) return;
 
     // Sécurité altimétrique : si la trace (ou des points raccordés) n'a pas d'altitudes (> 1 m), enrichir via IGN RGE ALTI

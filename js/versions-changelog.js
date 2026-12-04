@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.26';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.27';
   window.MAPRANDO_CURRENT_DATE = '04/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.27',
+      date: '04/12/2026',
+      builds: 'v277',
+      title: 'Bouton « ➕ Rajouter à la trace » dans Modifier une trace GPX',
+      details: 'Ajout dans l\'éditeur de trace GPX du mode « Rajouter à la trace » permettant de prolonger un itinéraire existant depuis la fin (A) ou le départ (D) en Auto-routage (sentiers IGN BD TOPO® / BRouter) ou en Ligne Droite, avec ruban de points déplaçables (+1, +2…), fermeture d\'un parcours ouvert en boucle (aperçu 2 chemins retour Direct / Alternatif ou ligne droite + réouverture), calcul altimétrique IGN RGE ALTI et annulation Ctrl+Z.'
+    },
     {
       version: 'α3.26',
       date: '04/12/2026',
