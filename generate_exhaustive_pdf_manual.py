@@ -1056,7 +1056,7 @@ html_content = f"""<!DOCTYPE html>
 
       <h3>Paramètres de la Boîte d'Impression</h3>
       <ul>
-        <li><strong>Format, Assemblage &amp; Tracé :</strong> choix <strong>A4</strong>, <strong>A3</strong> ou <strong>A3 sur 2 feuilles A4 (recouvrement 2 cm)</strong> avec couleur, épaisseur et opacité réglables du tracé GPX.</li>
+        <li><strong>Format, Assemblage &amp; Tracé :</strong> choix <strong>A4</strong>, <strong>A3</strong> ou <strong>A3 sur 2 feuilles A4 (recouvrement 2 cm sans découpage)</strong> avec couleur, épaisseur et opacité réglables du tracé GPX.</li>
         <li><strong>Échelle rigoureuse :</strong> mode cadrage automatique ou échelle normalisée stricte (<strong>1:25 000</strong> pour les cartes TOP 25, <strong>1:50 000</strong> pour les grandes traversées).</li>
         <li><strong>Carroyage UTM Kilométrique en Périphérie :</strong> le document PDF imprimé intègre automatiquement les croisillons kilométriques et les valeurs chiffrées en marge.</li>
         <li><strong>Cartouche Cartographique Officiel :</strong> mention automatique de la référence de la coupure papier IGN TOP 25 (ex. <code>3245 ET</code>), de son titre, de <strong>l'année de dernière édition</strong> (ex. <code>Éd. 2023</code>), de la déclinaison magnétique et du profil altimétrique intégré.</li>

@@ -3818,12 +3818,12 @@ class AppController {
       let mapBoxW_mm, mapBoxH_mm, fmtDisplay;
       if (fmt === 'a3_2xa4') {
         if (ori === 'landscape') {
-          mapBoxW_mm = 352;
+          mapBoxW_mm = 368;
           mapBoxH_mm = 241;
           fmtDisplay = 'A3 sur 2 × A4 Portrait (recouvrement 2 cm)';
         } else {
           mapBoxW_mm = 265;
-          mapBoxH_mm = 312;
+          mapBoxH_mm = 336;
           fmtDisplay = 'A3 sur 2 × A4 Paysage (recouvrement 2 cm)';
         }
       } else {
@@ -3849,7 +3849,7 @@ class AppController {
       if (scalePreviewEl) {
         if (mode === 'fit') {
           scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
-            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong> avec repères de collage.`
+            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong>, bords de raccord à ras bord (sans découpage, impression sans bordure).`
             : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
@@ -6925,12 +6925,12 @@ class AppController {
       let mapBoxW_mm, mapBoxH_mm, fmtDisplay;
       if (fmt === 'a3_2xa4') {
         if (ori === 'landscape') {
-          mapBoxW_mm = 352;
+          mapBoxW_mm = 368;
           mapBoxH_mm = 241;
           fmtDisplay = 'A3 sur 2 × A4 Portrait (recouvrement 2 cm)';
         } else {
           mapBoxW_mm = 265;
-          mapBoxH_mm = 312;
+          mapBoxH_mm = 336;
           fmtDisplay = 'A3 sur 2 × A4 Paysage (recouvrement 2 cm)';
         }
       } else {
@@ -6956,7 +6956,7 @@ class AppController {
       if (scalePreviewEl) {
         if (mode === 'fit') {
           scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
-            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong> avec repères de collage.`
+            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong>, bords de raccord à ras bord (sans découpage, impression sans bordure).`
             : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
@@ -10032,12 +10032,12 @@ class AppController {
       let mapBoxW_mm, mapBoxH_mm, fmtDisplay;
       if (fmt === 'a3_2xa4') {
         if (ori === 'landscape') {
-          mapBoxW_mm = 352;
+          mapBoxW_mm = 368;
           mapBoxH_mm = 241;
           fmtDisplay = 'A3 sur 2 × A4 Portrait (recouvrement 2 cm)';
         } else {
           mapBoxW_mm = 265;
-          mapBoxH_mm = 312;
+          mapBoxH_mm = 336;
           fmtDisplay = 'A3 sur 2 × A4 Paysage (recouvrement 2 cm)';
         }
       } else {
@@ -10063,7 +10063,7 @@ class AppController {
       if (scalePreviewEl) {
         if (mode === 'fit') {
           scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
-            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong> avec repères de collage.`
+            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong>, bords de raccord à ras bord (sans découpage, impression sans bordure).`
             : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;

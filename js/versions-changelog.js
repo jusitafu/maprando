@@ -10,9 +10,9 @@
     {
       version: 'α3.24',
       date: '04/12/2026',
-      builds: 'v273',
+      builds: 'v273–v274',
       title: 'Style du tracé PDF personnalisable & Format « A3 sur 2 feuilles A4 (recouvrement 2 cm) »',
-      details: 'Dans les deux modules (Randonner et Cartes & Outils), réglage complet du tracé GPX imprimé en PDF (couleur + sélecteur libre, épaisseur 0,5× à 2,5×, opacité/transparence 20 % à 100 % avec aperçu en direct) et ajout du format « A3 sur 2 feuilles A4 (recouvrement 2 cm) » avec repères de découpe/collage, échelle vraie préservée et profil altimétrique optionnel sur une 3ᵉ feuille A4.'
+      details: 'Dans les deux modules (Randonner et Cartes & Outils), réglage complet du tracé GPX imprimé en PDF (couleur + sélecteur libre, épaisseur 0,5× à 2,5×, opacité/transparence 20 % à 100 % avec aperçu en direct) et ajout du format « A3 sur 2 feuilles A4 (recouvrement 2 cm) » en raccord à ras bord sans découpage (0 mm côté raccord, aucune inscription sur les bords de jonction, croix de calage + uniquement en marge extérieure), échelle vraie préservée et profil altimétrique optionnel sur une 3ᵉ feuille A4.'
     },
     {
       version: 'α3.23',

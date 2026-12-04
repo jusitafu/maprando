@@ -104,6 +104,8 @@ class PDFExporter {
     const skipRightTicks = !!options.skipRightTicks;
     const skipTopTicks = !!options.skipTopTicks;
     const skipBottomTicks = !!options.skipBottomTicks;
+    const minTickX = Number.isFinite(options.minTickX) ? options.minTickX : (mapX + 3);
+    const maxTickX = Number.isFinite(options.maxTickX) ? options.maxTickX : (mapX + mapW - 3);
 
     const centerUtm = MapManager.latLonToUtm(centerLat, centerLon);
     const zone = centerUtm.zone;
@@ -226,7 +228,7 @@ class PDFExporter {
       const botPt = latLonToPdfMm(botLl.lat, botLl.lon);
 
       // Bord supérieur
-      if (!skipTopTicks && topPt.x >= mapX + 3 && topPt.x <= mapX + mapW - 3) {
+      if (!skipTopTicks && topPt.x >= minTickX && topPt.x <= maxTickX) {
         doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.4);
         doc.line(topPt.x, mapY - 2.5, topPt.x, mapY);
@@ -236,7 +238,7 @@ class PDFExporter {
       }
 
       // Bord inférieur
-      if (!skipBottomTicks && botPt.x >= mapX + 3 && botPt.x <= mapX + mapW - 3) {
+      if (!skipBottomTicks && botPt.x >= minTickX && botPt.x <= maxTickX) {
         doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.4);
         doc.line(botPt.x, mapY + mapH, botPt.x, mapY + mapH + 2.5);
@@ -290,63 +292,28 @@ class PDFExporter {
   }
 
   /**
-   * Trace les repères discrets de coupe / recouvrement de 2 cm pour l'assemblage A3 sur 2 x A4
+   * Trace uniquement 2 petites croix (+) de calage en marge extérieure sur l'axe exact du recouvrement de 2 cm
+   * (zéro trait ni inscription sur la carte ni dans la zone de collage)
    */
-  static _drawOverlapGuides(doc, { isHorizontalSplit, pageIdx, mapX, mapY, mapW, mapH, overlapMm = 20 }) {
+  static _drawOverlapGuides(doc, { isHorizontalSplit, pageIdx, mapX, mapY, mapW, mapH, pageWidth, pageHeight, overlapMm = 20 }) {
     doc.saveGraphicsState && doc.saveGraphicsState();
     const drawCross = (cx, cy) => {
       doc.setDrawColor(220, 38, 38);
-      doc.setLineWidth(0.3);
-      doc.line(cx - 2, cy, cx + 2, cy);
-      doc.line(cx, cy - 2, cx, cy + 2);
+      doc.setLineWidth(0.35);
+      doc.line(cx - 1.8, cy, cx + 1.8, cy);
+      doc.line(cx, cy - 1.8, cx, cy + 1.8);
     };
 
     if (isHorizontalSplit) {
       const seamX = pageIdx === 0 ? (mapX + mapW - overlapMm) : (mapX + overlapMm);
-      const edgeX = pageIdx === 0 ? (mapX + mapW) : mapX;
-      doc.setDrawColor(220, 38, 38);
-      doc.setLineWidth(0.3);
-      if (doc.setLineDashPattern) doc.setLineDashPattern([2, 2], 0);
-      doc.line(seamX, mapY, seamX, mapY + mapH);
-      if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
-
-      drawCross(seamX, mapY - 3);
-      drawCross(seamX, mapY + mapH + 3);
-      drawCross(edgeX, mapY - 3);
-      drawCross(edgeX, mapY + mapH + 3);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.2);
-      doc.setTextColor(185, 28, 28);
-      const label = pageIdx === 0
-        ? 'Bord de raccord - Recouvrement 2 cm (superposer Feuille 2/2)'
-        : 'Decouper sur ce bord - Recouvrement 2 cm (coller sur Feuille 1/2)';
-      const txtW = doc.getTextWidth(label);
-      const textX = pageIdx === 0 ? (edgeX + 5.5) : (edgeX - 4.0);
-      const textY = mapY + (mapH / 2) + (txtW / 2);
-      doc.text(label, textX, textY, { angle: 270 });
+      drawCross(seamX, mapY - 7.0);
+      drawCross(seamX, mapY + mapH + 7.2);
     } else {
       const seamY = pageIdx === 0 ? (mapY + mapH - overlapMm) : (mapY + overlapMm);
-      const edgeY = pageIdx === 0 ? (mapY + mapH) : mapY;
-      doc.setDrawColor(220, 38, 38);
-      doc.setLineWidth(0.3);
-      if (doc.setLineDashPattern) doc.setLineDashPattern([2, 2], 0);
-      doc.line(mapX, seamY, mapX + mapW, seamY);
-      if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
-
-      drawCross(mapX - 3, seamY);
-      drawCross(mapX + mapW + 3, seamY);
-      drawCross(mapX - 3, edgeY);
-      drawCross(mapX + mapW + 3, edgeY);
-
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(6.5);
-      doc.setTextColor(185, 28, 28);
-      const label = pageIdx === 0
-        ? '--- Bord de raccord - Recouvrement 2 cm (superposer Feuille 2/2) ---'
-        : '--- Decouper sur ce bord - Recouvrement 2 cm (coller sur Feuille 1/2) ---';
-      const labelY = pageIdx === 0 ? (edgeY + 4.0) : (edgeY - 3.0);
-      doc.text(label, mapX + (mapW / 2), labelY, { align: 'center' });
+      const cxL = Math.max(3.5, mapX - 11.8);
+      const cxR = Math.min(pageWidth - 3.5, mapX + mapW + 11.8);
+      drawCross(cxL, seamY);
+      drawCross(cxR, seamY);
     }
 
     if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
@@ -374,7 +341,7 @@ class PDFExporter {
         { txt: `Lat ${sMaxLat.toFixed(4)}° • Lon ${sMaxLon.toFixed(4)}°`, left: false, top: true },
         { txt: `Lat ${sMinLat.toFixed(4)}° • Lon ${sMinLon.toFixed(4)}°`, left: true, top: false },
         { txt: `Lat ${sMinLat.toFixed(4)}° • Lon ${sMaxLon.toFixed(4)}°`, left: false, top: false }
-      ];
+      ].filter(c => isHorizontalSplit ? (c.left === (pageIdx === 0)) : (c.top === (pageIdx === 0)));
       corners.forEach(c => {
         const w = doc.getTextWidth(c.txt) + 3;
         const bx = c.left ? (mapX + 1.5) : (mapX + mapW - w - 1.5);
@@ -386,21 +353,30 @@ class PDFExporter {
       });
     }
 
-    // Référence IGN TOP 25 verticale sur le bord extérieur libre
-    if (ignSheetInfo && ignSheetInfo.verticalText && (pageIdx === 1 || !isHorizontalSplit)) {
+    // Référence IGN TOP 25 verticale sur le bord droit extérieur de la Feuille 2/2 uniquement
+    if (ignSheetInfo && ignSheetInfo.verticalText && pageIdx === 1) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(5.2);
       doc.setTextColor(30, 41, 59);
-      const vTextW = doc.getTextWidth(ignSheetInfo.verticalText);
-      const xIgn = pageWidth - 5.2;
-      const yStart = (mapY + (mapH / 2)) + (vTextW / 2);
-      doc.text(ignSheetInfo.verticalText, xIgn, yStart, { angle: 270 });
+      const bandTop = !isHorizontalSplit ? Math.max(mapY + 6, 26) : (mapY + 6);
+      const bandBot = mapY + mapH - 6;
+      const maxVLen = Math.max(30, bandBot - bandTop);
+      let vTxt = ignSheetInfo.verticalText;
+      while (doc.getTextWidth(vTxt) > maxVLen && vTxt.length > 6) {
+        vTxt = vTxt.slice(0, -4).trimEnd() + '...';
+      }
+      const finalW = doc.getTextWidth(vTxt);
+      const xIgn = pageWidth - 4.2;
+      const yStart = bandTop + ((bandBot - bandTop) - finalW) / 2;
+      doc.text(vTxt, xIgn, yStart, { angle: 270 });
     }
 
-    // Barre d'échelle vraie + carroyage UTM en pied de carte (sauf Page 1 du split vertical où le bord bas est la couture)
+    // Barre d'échelle vraie + carroyage UTM en pied de carte (sauf Feuille 1/2 NORD dont le bas est à ras bord)
     if (isHorizontalSplit || pageIdx === 1) {
-      const calibY = Math.min(pageHeight - 11.5, mapY + mapH + 8.5);
-      const calibX = mapX;
+      const xLeft = isHorizontalSplit ? (pageIdx === 0 ? Math.max(16, mapX) : 24) : mapX;
+      const xRight = isHorizontalSplit ? (pageIdx === 0 ? (pageWidth - 24) : Math.min(pageWidth - 16, mapX + mapW)) : (mapX + mapW);
+      const calibY = isHorizontalSplit ? Math.min(pageHeight - 11.5, mapY + mapH + 8.5) : Math.min(pageHeight - 13.0, mapY + mapH + 11.5);
+      const calibX = xLeft;
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.65);
       doc.line(calibX, calibY, calibX + 10, calibY);
@@ -418,7 +394,7 @@ class PDFExporter {
       const cmInMetersText = '= ' + (metersPerCm >= 1000 ? (metersPerCm / 1000) + ' km' : metersPerCm + ' m');
       doc.text(cmInMetersText, calibX + 5, calibY + 3.8, { align: 'center' });
 
-      const barX = calibX + 19;
+      const barX = calibX + 18;
       const barY = calibY - 1.3;
       const barH = 2.4;
       const cmSegments = isHorizontalSplit ? 3 : 4;
@@ -450,7 +426,7 @@ class PDFExporter {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(5.2);
       doc.setTextColor(71, 85, 105);
-      doc.text('A3 sur 2xA4 (recouvrement 2 cm) • Imprimer a 100%', infoX, calibY + 2.3);
+      doc.text('A3 sur 2xA4 (recouvrement 2 cm) • Imprimer a 100% sans bordure', infoX, calibY + 2.3);
 
       if (ignSheetInfo && ignSheetInfo.primary) {
         doc.setFont('helvetica', 'bold');
@@ -466,13 +442,13 @@ class PDFExporter {
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(5.6);
         doc.setTextColor(2, 132, 199);
-        doc.text(`UTM WGS84 ${zoneStr} (1 km)`, mapX + mapW, calibY - 0.3, { align: 'right' });
+        doc.text(`UTM WGS84 ${zoneStr} (1 km)`, xRight, calibY - 0.3, { align: 'right' });
       }
     }
   }
 
   /**
-   * Coeur de découpage et génération d'une carte A3 sur 2 feuilles A4 avec recouvrement exact de 2 cm
+   * Coeur de découpage et génération d'une carte A3 sur 2 feuilles A4 avec recouvrement exact de 2 cm (ras bord 0 mm sans découpage)
    */
   static async _renderA3SplitPages(doc, cfg) {
     const {
@@ -517,11 +493,11 @@ class PDFExporter {
         fracY0 = 0;
         fracY1 = 1;
         if (pageIdx === 0) {
-          pMapX = (pageWidth - 10) - halfW;
+          pMapX = pageWidth - halfW;
           fracX0 = 0;
           fracX1 = halfW / effMapW;
         } else {
-          pMapX = 10;
+          pMapX = 0;
           fracX0 = (effMapW - halfW) / effMapW;
           fracX1 = 1;
         }
@@ -532,11 +508,11 @@ class PDFExporter {
         fracX0 = 0;
         fracX1 = 1;
         if (pageIdx === 0) {
-          pMapY = 30;
+          pMapY = pageHeight - halfH;
           fracY0 = 0;
           fracY1 = halfH / effMapH;
         } else {
-          pMapY = 12;
+          pMapY = 0;
           fracY0 = (effMapH - halfH) / effMapH;
           fracY1 = 1;
         }
@@ -559,17 +535,32 @@ class PDFExporter {
           skipLeftTicks: isHorizontalSplit && pageIdx === 1,
           skipRightTicks: isHorizontalSplit && pageIdx === 0,
           skipTopTicks: !isHorizontalSplit && pageIdx === 1,
-          skipBottomTicks: !isHorizontalSplit && pageIdx === 0
+          skipBottomTicks: !isHorizontalSplit && pageIdx === 0,
+          minTickX: (isHorizontalSplit && pageIdx === 1) ? (pMapX + 24) : (pMapX + 3),
+          maxTickX: (isHorizontalSplit && pageIdx === 0) ? (pMapX + pMapW - 24) : (pMapX + pMapW - 3)
         });
       }
 
+      // Cadre extérieur uniquement (pas de trait noir sur le bord de raccord pour un assemblage continu)
       doc.setDrawColor(15, 23, 42);
       doc.setLineWidth(0.5);
-      doc.rect(pMapX, pMapY, pMapW, pMapH);
+      if (!(!isHorizontalSplit && pageIdx === 1)) {
+        doc.line(pMapX, pMapY, pMapX + pMapW, pMapY);
+      }
+      if (!(!isHorizontalSplit && pageIdx === 0)) {
+        doc.line(pMapX, pMapY + pMapH, pMapX + pMapW, pMapY + pMapH);
+      }
+      if (!(isHorizontalSplit && pageIdx === 1)) {
+        doc.line(pMapX, pMapY, pMapX, pMapY + pMapH);
+      }
+      if (!(isHorizontalSplit && pageIdx === 0)) {
+        doc.line(pMapX + pMapW, pMapY, pMapX + pMapW, pMapY + pMapH);
+      }
 
       this._drawOverlapGuides(doc, {
         isHorizontalSplit, pageIdx,
         mapX: pMapX, mapY: pMapY, mapW: pMapW, mapH: pMapH,
+        pageWidth, pageHeight,
         overlapMm
       });
 
@@ -608,10 +599,10 @@ class PDFExporter {
     });
 
     const overlapMm = 20;
-    const tileMaxW = isHorizontalSplit ? 186 : 265;
-    const tileMaxH = isHorizontalSplit ? 241 : 166;
-    const maxTotalW = isHorizontalSplit ? 352 : 265;
-    const maxTotalH = isHorizontalSplit ? 241 : 312;
+    const tileMaxW = isHorizontalSplit ? 194 : 265;
+    const tileMaxH = isHorizontalSplit ? 241 : 178;
+    const maxTotalW = isHorizontalSplit ? 368 : 265;
+    const maxTotalH = isHorizontalSplit ? 241 : 336;
 
     // Déterminer l'emprise centrée sur la trace avec ~10% de marge et proportions exactes A3 (sans déformation)
     let pts = hike.points || [];
@@ -697,52 +688,45 @@ class PDFExporter {
       centerLat,
       centerLon,
       drawHeaderFn: (pageIdx, halfLabel, pW) => {
-        const mx = isHorizontalSplit ? 12 : 16;
-        const cw = pW - mx * 2;
         if (!isHorizontalSplit && pageIdx === 1) {
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7.5);
-          doc.setTextColor(15, 23, 42);
-          doc.text(`FICHE A3 SUR 2xA4 — ${halfLabel} • ${hike.name || 'Randonnee'}`, mx, 5.2);
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(6.5);
-          doc.setTextColor(71, 85, 105);
-          doc.text(`${shortLayer} • 1:${this._fmtScaleInt(finalScale)}`, pW - mx, 5.2, { align: 'right' });
           return;
         }
+        const xStart = !isHorizontalSplit ? 16 : (pageIdx === 0 ? 16 : 24);
+        const xEnd = !isHorizontalSplit ? (pW - 16) : (pageIdx === 0 ? (pW - 24) : (pW - 16));
+        const cw = xEnd - xStart;
         const bH = isHorizontalSplit ? 10 : 8.5;
         doc.setFillColor(15, 23, 42);
-        doc.rect(mx, 8, cw, bH, 'F');
+        doc.rect(xStart, 8, cw, bH, 'F');
 
         try {
           const logoImg = document.getElementById('app-logo-white') || document.getElementById('app-logo');
           if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
             const asp = logoImg.naturalWidth / logoImg.naturalHeight;
             const lh = bH - 2.5;
-            doc.addImage(logoImg, 'PNG', mx + 2.5, 9.25, Math.min(lh * asp, 40), lh);
+            doc.addImage(logoImg, 'PNG', xStart + 2.5, 9.25, Math.min(lh * asp, 38), lh);
           }
         } catch (e) {}
 
         doc.setTextColor(255, 255, 255);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(isHorizontalSplit ? 9 : 8.2);
-        doc.text(`FICHE RANDONNEE A3 SUR 2xA4 — ${halfLabel}`, pW - mx - 3, 8 + bH * 0.45, { align: 'right' });
+        doc.setFontSize(isHorizontalSplit ? 8.8 : 8.2);
+        doc.text(`FICHE RANDONNEE A3 SUR 2xA4 — ${halfLabel}`, xEnd - 3, 8 + bH * 0.45, { align: 'right' });
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.5);
+        doc.setFontSize(6.4);
         doc.setTextColor(203, 213, 225);
-        doc.text(`${shortLayer} • Echelle 1:${this._fmtScaleInt(finalScale)} • Recouvrement 2 cm`, pW - mx - 3, 8 + bH * 0.82, { align: 'right' });
+        doc.text(`${shortLayer} • Echelle 1:${this._fmtScaleInt(finalScale)} • Recouvrement 2 cm • Sans bordure`, xEnd - 3, 8 + bH * 0.82, { align: 'right' });
 
         doc.setTextColor(15, 23, 42);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(isHorizontalSplit ? 10 : 9);
         const tStr = doc.splitTextToSize(hike.name || 'Randonnee', cw)[0];
-        doc.text(tStr, mx, 8 + bH + 4.2);
+        doc.text(tStr, xStart, 8 + bH + 4.2);
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.5);
         doc.setTextColor(71, 85, 105);
         const metaLine = `${hike.distanceKm || '?'} km • D+ ${hike.elevationGain || 0} m • IBP ${ibpVal} (Niv. ${ibpInfo.level}) • Alt ${hike.minElevation || '-'}m/${hike.maxElevation || '-'}m • Depart ${startPt.lat.toFixed(4)}°, ${startPt.lon.toFixed(4)}°`;
-        doc.text(metaLine, mx, 8 + bH + 7.6);
+        doc.text(doc.splitTextToSize(metaLine, cw)[0], xStart, 8 + bH + 7.6);
       }
     });
 
@@ -849,15 +833,35 @@ class PDFExporter {
     const totalPages = doc.internal.getNumberOfPages();
     const todayStr = new Date().toLocaleDateString('fr-FR');
     for (let p = 1; p <= totalPages; p++) {
+      if (!isHorizontalSplit && p === 1) continue;
       doc.setPage(p);
       const pw = doc.internal.pageSize.getWidth();
       const ph = doc.internal.pageSize.getHeight();
-      const m = 14;
+      let fLeft = 14;
+      let fRight = pw - 14;
+      if (p <= 2) {
+        if (!isHorizontalSplit) {
+          fLeft = 16;
+          fRight = pw - 16;
+        } else if (p === 1) {
+          fLeft = 16;
+          fRight = pw - 24;
+        } else {
+          fLeft = 24;
+          fRight = pw - 16;
+        }
+      }
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
+      doc.setFontSize(7.0);
       doc.setTextColor(148, 163, 184);
-      doc.text(`RandoFinder - ${hike.name || 'Randonnee'} | Page ${p}/${totalPages}`, m, ph - 4.5);
-      doc.text(`Genere le ${todayStr} • A3 sur 2xA4 (${isHorizontalSplit ? 'Paysage' : 'Portrait'})`, pw - m, ph - 4.5, { align: 'right' });
+      const rightTxt = `Genere le ${todayStr} • A3 sur 2xA4 (${isHorizontalSplit ? 'Paysage' : 'Portrait'})`;
+      const maxLeftW = Math.max(40, (fRight - fLeft) - doc.getTextWidth(rightTxt) - 6);
+      let leftTxt = `RandoFinder - ${hike.name || 'Randonnee'} | Page ${p}/${totalPages}`;
+      while (doc.getTextWidth(leftTxt) > maxLeftW && leftTxt.length > 12) {
+        leftTxt = leftTxt.slice(0, -4).trimEnd() + '...';
+      }
+      doc.text(leftTxt, fLeft, ph - 4.5);
+      doc.text(rightTxt, fRight, ph - 4.5, { align: 'right' });
     }
 
     const safeName = (hike.name || 'Fiche_Randonnee').replace(/[\\/:*?"<>|]/g, '_');
@@ -887,10 +891,10 @@ class PDFExporter {
     });
 
     const overlapMm = 20;
-    const tileMaxW = isHorizontalSplit ? 186 : 265;
-    const tileMaxH = isHorizontalSplit ? 241 : 166;
-    const maxTotalW = isHorizontalSplit ? 352 : 265;
-    const maxTotalH = isHorizontalSplit ? 241 : 312;
+    const tileMaxW = isHorizontalSplit ? 194 : 265;
+    const tileMaxH = isHorizontalSplit ? 241 : 178;
+    const maxTotalW = isHorizontalSplit ? 368 : 265;
+    const maxTotalH = isHorizontalSplit ? 241 : 336;
 
     let minLat = bounds[0][0];
     let minLon = bounds[0][1];
@@ -1011,65 +1015,79 @@ class PDFExporter {
       centerLat: origCenterLat,
       centerLon: origCenterLon,
       drawHeaderFn: (pageIdx, halfLabel, pW) => {
-        const mx = isHorizontalSplit ? 12 : 16;
-        const cw = pW - mx * 2;
         if (!isHorizontalSplit && pageIdx === 1) {
-          doc.setFont('helvetica', 'bold');
-          doc.setFontSize(7.5);
-          doc.setTextColor(15, 23, 42);
-          doc.text(`EXTRAIT A3 SUR 2xA4 — ${halfLabel} • ${title}`, mx, 5.2);
-          doc.setFont('helvetica', 'normal');
-          doc.setFontSize(6.5);
-          doc.setTextColor(100, 116, 139);
-          doc.text(`1:${this._fmtScaleInt(finalScale)} • Imprimer a 100%`, pW - mx, 5.2, { align: 'right' });
           return;
         }
+        const xStart = !isHorizontalSplit ? 16 : (pageIdx === 0 ? 16 : 24);
+        const xEnd = !isHorizontalSplit ? (pW - 16) : (pageIdx === 0 ? (pW - 24) : (pW - 16));
+        const cw = xEnd - xStart;
         const bH = isHorizontalSplit ? 10 : 8.5;
         doc.setFillColor(15, 23, 42);
-        doc.rect(mx, 8, cw, bH, 'F');
+        doc.rect(xStart, 8, cw, bH, 'F');
 
         try {
           const logoImg = document.getElementById('app-logo-white') || document.getElementById('app-logo');
           if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
             const asp = logoImg.naturalWidth / logoImg.naturalHeight;
             const lh = bH - 2.5;
-            doc.addImage(logoImg, 'PNG', mx + 2.5, 9.25, Math.min(lh * asp, 40), lh);
+            doc.addImage(logoImg, 'PNG', xStart + 2.5, 9.25, Math.min(lh * asp, 38), lh);
           }
         } catch (e) {}
 
         doc.setTextColor(255, 255, 255);
         doc.setFont('helvetica', 'bold');
-        doc.setFontSize(isHorizontalSplit ? 9 : 8.2);
-        doc.text(`EXTRAIT A3 SUR 2xA4 — ${halfLabel}`, pW - mx - 3, 8 + bH * 0.45, { align: 'right' });
+        doc.setFontSize(isHorizontalSplit ? 8.8 : 8.2);
+        doc.text(`EXTRAIT A3 SUR 2xA4 — ${halfLabel}`, xEnd - 3, 8 + bH * 0.45, { align: 'right' });
         doc.setFont('helvetica', 'normal');
-        doc.setFontSize(6.5);
+        doc.setFontSize(6.2);
         doc.setTextColor(203, 213, 225);
-        doc.text(`Echelle ~ 1:${this._fmtScaleInt(finalScale)} • Recouvrement 2 cm • Edite le ${today}`, pW - mx - 3, 8 + bH * 0.82, { align: 'right' });
+        doc.text(`Echelle ~ 1:${this._fmtScaleInt(finalScale)} • Recouvrement 2 cm • Sans bordure • Edite le ${today}`, xEnd - 3, 8 + bH * 0.82, { align: 'right' });
 
         doc.setTextColor(15, 23, 42);
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(isHorizontalSplit ? 10 : 9);
         const tStr = doc.splitTextToSize(title, cw)[0];
-        doc.text(tStr, mx, 8 + bH + 4.2);
+        doc.text(tStr, xStart, 8 + bH + 4.2);
 
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(6.5);
         doc.setTextColor(100, 116, 139);
-        doc.text(`Zone totale A3 : ${dKmW.toFixed(1)} km × ${dKmH.toFixed(1)} km • Centre ${origCenterLat.toFixed(4)}°, ${origCenterLon.toFixed(4)}° • Imprimer a 100%`, mx, 8 + bH + 7.6);
+        const subAreaLine = `Zone totale A3 : ${dKmW.toFixed(1)} km × ${dKmH.toFixed(1)} km • Centre ${origCenterLat.toFixed(4)}°, ${origCenterLon.toFixed(4)}° • Imprimer a 100% sans bordure`;
+        doc.text(doc.splitTextToSize(subAreaLine, cw)[0], xStart, 8 + bH + 7.6);
       }
     });
 
     const totalPages = doc.internal.getNumberOfPages();
     for (let p = 1; p <= totalPages; p++) {
+      if (!isHorizontalSplit && p === 1) continue;
       doc.setPage(p);
       const pw = doc.internal.pageSize.getWidth();
       const ph = doc.internal.pageSize.getHeight();
-      const m = 14;
+      let fLeft = 14;
+      let fRight = pw - 14;
+      if (p <= 2) {
+        if (!isHorizontalSplit) {
+          fLeft = 16;
+          fRight = pw - 16;
+        } else if (p === 1) {
+          fLeft = 16;
+          fRight = pw - 24;
+        } else {
+          fLeft = 24;
+          fRight = pw - 16;
+        }
+      }
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(7.2);
+      doc.setFontSize(7.0);
       doc.setTextColor(148, 163, 184);
-      doc.text(`${title} | Page ${p}/${totalPages}`, m, ph - 4.5);
-      doc.text(`A3 sur 2xA4 (${isHorizontalSplit ? 'Paysage' : 'Portrait'}) • Recouvrement 2 cm`, pw - m, ph - 4.5, { align: 'right' });
+      const rightTxt = `A3 sur 2xA4 (${isHorizontalSplit ? 'Paysage' : 'Portrait'}) • Recouvrement 2 cm`;
+      const maxLeftW = Math.max(40, (fRight - fLeft) - doc.getTextWidth(rightTxt) - 6);
+      let leftTxt = `${title} | Page ${p}/${totalPages}`;
+      while (doc.getTextWidth(leftTxt) > maxLeftW && leftTxt.length > 10) {
+        leftTxt = leftTxt.slice(0, -4).trimEnd() + '...';
+      }
+      doc.text(leftTxt, fLeft, ph - 4.5);
+      doc.text(rightTxt, fRight, ph - 4.5, { align: 'right' });
     }
 
     const safeTitle = (title || 'carte_extrait').replace(/[\\/:*?"<>|]/g, '_').substring(0, 40);
