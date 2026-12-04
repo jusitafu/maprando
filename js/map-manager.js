@@ -9819,6 +9819,105 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
   // PATRIMOINE HISTORIQUE & CURIOSITÉS TOURISTIQUES (SYMBOLOGIE CLIGNOTANTE)
   // =========================================================================
 
+  _escapeHtml(str) {
+    if (str == null) return '';
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  _formatHeritageOsmDetails(tags) {
+    if (!tags) return '';
+    const parts = [];
+
+    const subject = (tags['memorial:subject'] || tags['subject:fr'] || tags.subject || '').trim();
+    if (subject) {
+      parts.push(`<div class="text-[11px] font-semibold text-amber-900 mt-1 flex items-start gap-1"><span>🎗️</span><span>Commémore : <strong>${this._escapeHtml(subject)}</strong></span></div>`);
+    }
+
+    const CONFLICT_MAP = {
+      ww1: 'Première Guerre mondiale (1914-1918)',
+      wwi: 'Première Guerre mondiale (1914-1918)',
+      world_war_1: 'Première Guerre mondiale (1914-1918)',
+      ww2: 'Seconde Guerre mondiale (1939-1945)',
+      wwii: 'Seconde Guerre mondiale (1939-1945)',
+      world_war_2: 'Seconde Guerre mondiale (1939-1945)',
+      resistance: 'Résistance (1940-1945)',
+      algerian_war: "Guerre d'Algérie",
+      'algerian war': "Guerre d'Algérie",
+      indochina_war: "Guerre d'Indochine",
+      'indochina war': "Guerre d'Indochine",
+      'franco-prussian war': 'Guerre franco-prussienne (1870)',
+      franco_prussian_war: 'Guerre franco-prussienne (1870)'
+    };
+    const conflictRaw = (tags['memorial:conflict'] || tags.conflict || '').trim();
+    if (conflictRaw) {
+      const conflictLabel = CONFLICT_MAP[conflictRaw.toLowerCase()] || conflictRaw;
+      parts.push(`<div class="text-[11px] text-slate-700 mt-0.5 flex items-start gap-1"><span>⚔️</span><span>Conflit : <strong>${this._escapeHtml(conflictLabel)}</strong></span></div>`);
+    }
+
+    const inscription = (tags['inscription:fr'] || tags.inscription || '').trim();
+    if (inscription) {
+      parts.push(`<blockquote class="mt-1.5 text-[11px] text-amber-950 bg-amber-50/90 border-l-2 border-amber-500 px-2 py-1 rounded-r-md italic leading-snug select-text">📜 « ${this._escapeHtml(inscription)} »</blockquote>`);
+    }
+
+    const description = (tags['description:fr'] || tags.description || tags['note:fr'] || tags.note || '').trim();
+    if (description) {
+      parts.push(`<div class="text-[11.5px] text-slate-600 mt-1.5 italic leading-tight bg-slate-50 p-1.5 rounded-lg border border-slate-100 select-text">${this._escapeHtml(description)}</div>`);
+    }
+
+    const MATERIAL_MAP = {
+      stone: 'Pierre',
+      limestone: 'Calcaire',
+      granite: 'Granit',
+      marble: 'Marbre',
+      sandstone: 'Grès',
+      bronze: 'Bronze',
+      metal: 'Métal',
+      iron: 'Fer / Fonte',
+      steel: 'Acier',
+      wood: 'Bois',
+      concrete: 'Béton',
+      brick: 'Brique'
+    };
+    const chips = [];
+    if (tags.start_date) chips.push(`⏳ ${this._escapeHtml(tags.start_date)}`);
+    const artist = (tags.artist_name || tags.architect || '').trim();
+    if (artist) chips.push(`🎨 ${this._escapeHtml(artist)}`);
+    const matRaw = (tags.material || '').trim();
+    if (matRaw) {
+      const matLabel = MATERIAL_MAP[matRaw.toLowerCase()] || matRaw;
+      chips.push(`🪨 ${this._escapeHtml(matLabel)}`);
+    }
+    if (tags.heritage === '2' || tags['heritage:operator'] === 'mhs') {
+      chips.push(tags.heritage === '2' ? '🏛️ Classé MH' : (tags.heritage === '3' ? '🏛️ Inscrit MH' : '🏛️ Protégé MH'));
+    } else if (tags.heritage === '3') {
+      chips.push('🏛️ Inscrit MH');
+    }
+    if (chips.length > 0) {
+      parts.push(`<div class="mt-1.5 flex flex-wrap gap-1">${chips.map(c => `<span class="inline-block px-1.5 py-0.5 rounded bg-amber-100/70 text-amber-900 border border-amber-200/80 text-[10px] font-semibold">${c}</span>`).join('')}</div>`);
+    }
+
+    const refMhs = (tags['ref:mhs'] || tags['ref:FR:MHS'] || '').trim();
+    const rawSite = (tags.website || tags['contact:website'] || tags.url || '').trim();
+    const safeSite = /^https?:\/\//i.test(rawSite) ? rawSite : '';
+    if (refMhs || safeSite) {
+      const badgeLinks = [];
+      if (refMhs) {
+        badgeLinks.push(`<a href="https://pop.culture.gouv.fr/notice/merimee/${encodeURIComponent(refMhs)}" target="_blank" rel="noopener noreferrer" style="color:#ffffff" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-700 hover:bg-amber-800 text-white text-[10px] font-bold transition shadow-2xs">🏛️ Base Mérimée (${this._escapeHtml(refMhs)}) ↗</a>`);
+      }
+      if (safeSite) {
+        badgeLinks.push(`<a href="${this._escapeHtml(safeSite)}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8" class="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 text-[10px] font-bold transition">🌐 Site officiel ↗</a>`);
+      }
+      parts.push(`<div class="mt-1.5 flex flex-wrap gap-1">${badgeLinks.join('')}</div>`);
+    }
+
+    return parts.join('');
+  }
+
   async toggleHeritageCuriosities(forceState = null) {
     if (typeof forceState === 'boolean') {
       this.heritageActive = forceState;
@@ -9923,16 +10022,83 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
       const parser = new DOMParser();
       const xml = parser.parseFromString(xmlText, 'text/xml');
       const nodes = xml.querySelectorAll('node');
+      const ways = xml.querySelectorAll('way');
+
+      const nodeCoords = new Map();
+      nodes.forEach(node => {
+        const nid = node.getAttribute('id');
+        const nlat = parseFloat(node.getAttribute('lat'));
+        const nlon = parseFloat(node.getAttribute('lon'));
+        if (nid && !isNaN(nlat) && !isNaN(nlon)) {
+          nodeCoords.set(nid, { lat: nlat, lon: nlon });
+        }
+      });
+
+      const extractTags = (el) => {
+        const tags = {};
+        el.querySelectorAll('tag').forEach(t => {
+          const k = t.getAttribute('k');
+          if (k) tags[k] = t.getAttribute('v');
+        });
+        return tags;
+      };
+
+      const candidates = [];
+      nodes.forEach(node => {
+        if (!node.querySelector('tag')) return;
+        const lat = parseFloat(node.getAttribute('lat'));
+        const lon = parseFloat(node.getAttribute('lon'));
+        if (isNaN(lat) || isNaN(lon)) return;
+        candidates.push({ osmType: 'node', osmId: node.getAttribute('id') || '', lat, lon, tags: extractTags(node) });
+      });
+      ways.forEach(way => {
+        if (!way.querySelector('tag')) return;
+        const nds = way.querySelectorAll('nd');
+        let sumLat = 0, sumLon = 0, nPts = 0;
+        nds.forEach(nd => {
+          const c = nodeCoords.get(nd.getAttribute('ref'));
+          if (c) {
+            sumLat += c.lat;
+            sumLon += c.lon;
+            nPts++;
+          }
+        });
+        if (nPts === 0) return;
+        candidates.push({
+          osmType: 'way',
+          osmId: way.getAttribute('id') || '',
+          lat: sumLat / nPts,
+          lon: sumLon / nPts,
+          tags: extractTags(way)
+        });
+      });
+
+      const MEMORIAL_TYPES = {
+        war_memorial: 'Monument aux morts',
+        stele: 'Stèle commémorative',
+        plaque: 'Plaque commémorative',
+        blue_plaque: 'Plaque commémorative',
+        cenotaph: 'Cénotaphe',
+        statue: 'Statue commémorative',
+        bust: 'Buste commémoratif',
+        obelisk: 'Obélisque commémoratif',
+        stone: 'Pierre commémorative',
+        boulder: 'Rocher commémoratif',
+        cross: 'Croix commémorative',
+        bench: 'Banc commémoratif',
+        sculpture: 'Sculpture commémorative',
+        stolperstein: 'Pavé de mémoire',
+        vehicle: 'Engin / Vestige commémoratif',
+        tank: 'Char commémoratif',
+        aircraft: 'Appareil commémoratif',
+        column: 'Colonne commémorative',
+        shrine: 'Chapelle / Autel commémoratif'
+      };
 
       let count = 0;
       const seen = new Set();
 
-      nodes.forEach(node => {
-        const tags = {};
-        node.querySelectorAll('tag').forEach(t => {
-          tags[t.getAttribute('k')] = t.getAttribute('v');
-        });
-
+      candidates.forEach(({ osmType, osmId, lat, lon, tags }) => {
         const historic = tags.historic;
         const tourism = tags.tourism;
         const natural = tags.natural;
@@ -9946,10 +10112,6 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
         const isHeritage = !!heritage;
 
         if (!isHistoric && !isViewpoint && !isAttraction && !isNaturalCuriosity && !isHeritage) return;
-
-        const lat = parseFloat(node.getAttribute('lat'));
-        const lon = parseFloat(node.getAttribute('lon'));
-        if (isNaN(lat) || isNaN(lon)) return;
 
         const key = `${lat.toFixed(5)}_${lon.toFixed(5)}`;
         if (seen.has(key)) return;
@@ -9977,12 +10139,8 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
         if (historic === 'memorial' || tags.memorial) {
           iconEmoji = '🎖️';
           categoryName = 'Mémorial & Commémoration';
-          const mem = tags.memorial;
-          if (mem === 'war_memorial') specificType = 'Monument aux morts';
-          else if (mem === 'stele') specificType = 'Stèle commémorative';
-          else if (mem === 'plaque') specificType = 'Plaque commémorative';
-          else if (mem === 'cenotaph') specificType = 'Cénotaphe';
-          else specificType = 'Mémorial commémoratif';
+          const memKey = (tags.memorial || '').trim().toLowerCase();
+          specificType = MEMORIAL_TYPES[memKey] || 'Mémorial commémoratif';
           gradient = 'linear-gradient(135deg, #b45309, #78350f)';
           borderColor = '#fde68a';
         } else if (historic === 'monument') {
@@ -10203,11 +10361,11 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
           borderColor = '#fef3c7';
         }
 
-        const rawName = tags.name || tags['name:fr'];
+        const rawName = (tags['name:fr'] || tags.name || '').trim();
+        const subjectName = (tags['memorial:subject'] || tags['subject:fr'] || tags.subject || '').trim();
         const isUnnamed = !rawName;
-        const name = rawName || specificType || categoryName;
-        const description = tags.description || tags.note || '';
-        const start_date = tags.start_date ? `Époque : ${tags.start_date}` : '';
+        const name = rawName || (subjectName ? `${specificType} — ${subjectName}` : (specificType || categoryName));
+        const osmDetailsHtml = this._formatHeritageOsmDetails(tags);
 
         count++;
 
@@ -10238,34 +10396,47 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
         });
 
         const safeKey = key.replace(/[^a-zA-Z0-9_-]/g, '_');
-        const safeName = name.replace(/'/g, "\\'");
-        const popupHtml = `
-          <div class="p-1 min-w-[210px] max-w-[280px] text-slate-800">
-            <div class="flex items-center gap-1.5 font-black text-xs text-amber-700 border-b border-amber-200/80 pb-1.5 mb-1.5 uppercase tracking-wide">
-              <span>${iconEmoji}</span> <span>${categoryName}</span>
-            </div>
-            
-            <div class="font-black text-sm text-slate-900 leading-snug">${name}</div>
-            ${isUnnamed ? `<div class="text-[10.5px] text-slate-400 italic mt-0.5">Élément répertorié sur le sentier</div>` : ''}
+        const safeNameAttr = this._escapeHtml(JSON.stringify(name));
+        const safeNameHtml = this._escapeHtml(name);
+        const panoFallbackUrl = `https://api.panoramax.xyz/#focus=map&map=18/${lat.toFixed(5)}/${lon.toFixed(5)}`;
+        const webSearchUrl = `https://www.google.com/search?q=${encodeURIComponent(name)}`;
+        const osmUrl = osmId ? `https://www.openstreetmap.org/${osmType}/${encodeURIComponent(osmId)}` : '';
 
-            ${description ? `<div class="text-[11.5px] text-slate-600 mt-1.5 italic leading-tight bg-slate-50 p-1.5 rounded-lg border border-slate-100">${description}</div>` : ''}
-            ${start_date ? `<div class="text-[11px] text-amber-800 font-semibold mt-1">⏳ ${start_date}</div>` : ''}
-            ${distMsg}
-            
-            <div id="heritage-wiki-${safeKey}" class="empty:hidden"></div>
+        const popupEl = document.createElement('div');
+        popupEl.className = 'p-1 min-w-[225px] max-w-[300px] text-slate-800';
+        popupEl.style.maxHeight = '330px';
+        popupEl.style.overflowY = 'auto';
+        popupEl.style.paddingRight = '4px';
+        popupEl.innerHTML = `
+          <div class="flex items-center gap-1.5 font-black text-xs text-amber-700 border-b border-amber-200/80 pb-1.5 mb-1.5 uppercase tracking-wide">
+            <span>${iconEmoji}</span> <span>${categoryName}</span>
+          </div>
 
-            <div class="mt-2.5 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
-              <button type="button" title="Cliquer pour copier les coordonnées GPS (${lat.toFixed(5)}, ${lon.toFixed(5)})" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 text-[10.5px] font-mono font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95 group" onclick="window.MapManagerInstance.copyGpsCoords(${lat.toFixed(5)}, ${lon.toFixed(5)}, this)"><span style="font-size: 12px;">📋</span> <span>${lat.toFixed(5)}, ${lon.toFixed(5)}</span></button>
-              <button type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow transition cursor-pointer flex items-center gap-1" onclick="window.MapManagerInstance.addHeritageAsWaypoint('${safeName}', ${lat}, ${lon})">
-                <span>➕</span> <span>Jalon</span>
-              </button>
-            </div>
+          <div class="font-black text-sm text-slate-900 leading-snug">${safeNameHtml}</div>
+          ${isUnnamed ? `<div class="text-[10.5px] text-slate-400 italic mt-0.5">${this._escapeHtml(specificType)} répertorié(e) sur le sentier</div>` : ''}
+
+          ${osmDetailsHtml}
+          ${distMsg}
+
+          <div id="heritage-enrich-${safeKey}" class="empty:hidden"></div>
+
+          <div class="mt-2 pt-1.5 border-t border-slate-100 flex flex-wrap items-center gap-1.5 text-[10px]">
+            <a id="heritage-pano-link-${safeKey}" href="${panoFallbackUrl}" target="_blank" rel="noopener noreferrer" style="color:#0369a1" class="px-1.5 py-0.5 rounded bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-200 font-semibold transition" title="Voir les photos géolocalisées autour de ce point">📷 Panoramax ↗</a>
+            <a id="heritage-web-link-${safeKey}" href="${webSearchUrl}" target="_blank" rel="noopener noreferrer" style="color:#334155" class="px-1.5 py-0.5 rounded bg-slate-50 hover:bg-slate-100 text-slate-700 border border-slate-200 font-semibold transition" title="Rechercher ce lieu sur le Web">🔎 Web ↗</a>
+            ${osmUrl ? `<a href="${osmUrl}" target="_blank" rel="noopener noreferrer" style="color:#047857" class="px-1.5 py-0.5 rounded bg-emerald-50/70 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 font-semibold transition" title="Consulter ou compléter la fiche OpenStreetMap">🗺️ OSM ↗</a>` : ''}
+          </div>
+
+          <div class="mt-2 pt-1.5 border-t border-slate-100 flex items-center justify-between gap-2">
+            <button type="button" title="Cliquer pour copier les coordonnées GPS (${lat.toFixed(5)}, ${lon.toFixed(5)})" class="px-2 py-1 rounded-lg bg-slate-100 hover:bg-emerald-50 text-slate-700 hover:text-emerald-800 border border-slate-200 hover:border-emerald-300 text-[10.5px] font-mono font-bold flex items-center gap-1.5 transition cursor-pointer shadow-xs active:scale-95 group" onclick="window.MapManagerInstance.copyGpsCoords(${lat.toFixed(5)}, ${lon.toFixed(5)}, this)"><span style="font-size: 12px;">📋</span> <span>${lat.toFixed(5)}, ${lon.toFixed(5)}</span></button>
+            <button type="button" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] shadow transition cursor-pointer flex items-center gap-1" onclick="window.MapManagerInstance.addHeritageAsWaypoint(${safeNameAttr}, ${lat}, ${lon})">
+              <span>➕</span> <span>Jalon</span>
+            </button>
           </div>
         `;
 
         const marker = L.marker([lat, lon], { icon })
-          .bindPopup(popupHtml, { autoPanPadding: [25, 80], maxWidth: 300 })
-          .bindTooltip(name, {
+          .bindPopup(popupEl, { autoPanPaddingTopLeft: [15, 78], autoPanPaddingBottomRight: [15, 35], maxWidth: 325 })
+          .bindTooltip(safeNameHtml, {
             permanent: false,
             direction: 'top',
             offset: [0, -18],
@@ -10273,11 +10444,10 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
           });
 
         marker.on('popupopen', () => {
-          const container = document.getElementById(`heritage-wiki-${safeKey}`);
-          if (marker._wikiSummary && container) {
-            this._renderWikiCard(container, marker._wikiSummary);
-          } else if (!marker._wikiChecked) {
-            this.enrichHeritageMarkerWithWiki(safeKey, name, tags, marker);
+          if (marker._enrichData) {
+            this._renderHeritageEnrichmentCard(safeKey, name, marker._enrichData, marker);
+          } else if (!marker._enrichChecked) {
+            this.enrichHeritageMarker(safeKey, name, rawName, tags, marker, lat, lon);
           }
         });
 
@@ -10438,107 +10608,360 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
   }
 
   // =========================================================================
-  // ENRICHISSEMENT CONDITIONNEL WIKIPÉDIA (PATRIMOINE)
-  // N'affiche une section Wikipédia QUE si un article existe réellement.
-  // Désactivable instantanément en passant enablePatrimoineWikipedia à false.
+  // ENRICHISSEMENT MULTI-SOURCES PATRIMOINE (WIKIPÉDIA / WIKIDATA / PANORAMAX / COMMUNE)
   // =========================================================================
   enablePatrimoineWikipedia = true;
 
-  async enrichHeritageMarkerWithWiki(safeKey, name, tags, marker) {
-    if (!this.enablePatrimoineWikipedia) return;
-    if (marker._wikiChecked) return;
-    marker._wikiChecked = true;
-
+  async _fetchJsonWithTimeout(url, timeoutMs = 6000) {
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), timeoutMs) : null;
     try {
-      const wikiRef = await this.resolveWikipediaReference(name, tags);
-      if (!wikiRef || !wikiRef.title) return;
-
-      const summary = await this.fetchWikipediaSummary(wikiRef);
-      if (!summary || !summary.extract) return;
-
-      marker._wikiSummary = summary;
-      const container = document.getElementById(`heritage-wiki-${safeKey}`);
-      if (container) {
-        this._renderWikiCard(container, summary);
-      }
+      const res = await fetch(url, {
+        headers: { Accept: 'application/json' },
+        signal: ctrl ? ctrl.signal : undefined
+      });
+      if (!res.ok) return null;
+      return await res.json();
     } catch (e) {
-      // Échec silencieux complet
+      return null;
+    } finally {
+      if (timer) clearTimeout(timer);
     }
   }
 
-  _renderWikiCard(container, summary) {
-    if (!container || !summary) return;
-    const cleanTitle = (summary.title || '').replace(/"/g, '&quot;');
-    const thumbHtml = summary.thumbnail ? `
-      <div class="mb-1.5 rounded overflow-hidden max-h-24 bg-slate-100 flex items-center justify-center border border-amber-200/50">
-        <img src="${summary.thumbnail}" class="w-full h-20 object-cover rounded shadow-xs" alt="${cleanTitle}" loading="lazy"/>
-      </div>
-    ` : '';
+  _resolveDirectWikiRef(rawWiki) {
+    if (!rawWiki || typeof rawWiki !== 'string') return null;
+    let lang = 'fr';
+    let title = rawWiki.trim();
+    if (!title) return null;
+    if (title.startsWith('http://') || title.startsWith('https://')) {
+      const match = title.match(/([a-z]{2})\.wikipedia\.org\/wiki\/(.+)/i);
+      if (match) {
+        lang = match[1].toLowerCase();
+        title = decodeURIComponent(match[2]);
+      }
+    } else if (title.includes(':')) {
+      const parts = title.split(':');
+      lang = parts[0].toLowerCase();
+      title = parts.slice(1).join(':').trim();
+    }
+    return { lang, title: title.replace(/_/g, ' ') };
+  }
 
-    container.innerHTML = `
-      <div class="mt-2.5 pt-2 border-t border-amber-200/80 bg-gradient-to-b from-amber-50/90 to-amber-100/50 -mx-1 -mb-1 px-2.5 py-2 rounded-b-xl shadow-inner">
-        <div class="flex items-center justify-between text-[11px] font-bold text-slate-800 mb-1">
-          <span class="flex items-center gap-1.5 text-amber-900 font-black"><span style="font-size:12px;">📖</span> <span>Wikipédia</span></span>
-          <a href="${summary.url}" target="_blank" rel="noopener noreferrer" class="text-[10px] text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-0.5 font-bold" title="Lire l'article complet sur Wikipédia">
-            <span>Article complet</span> <span>↗</span>
+  async _fetchWikidataEntity(qid) {
+    if (!qid || typeof qid !== 'string' || !/^Q\d+$/.test(qid.trim())) return null;
+    const id = qid.trim();
+    const wUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${id}&props=sitelinks|descriptions|labels|claims&languages=fr|en&sitefilter=frwiki|enwiki&format=json&origin=*`;
+    const data = await this._fetchJsonWithTimeout(wUrl, 6000);
+    const entity = data && data.entities && data.entities[id];
+    if (!entity) return null;
+
+    let wikiRef = null;
+    if (entity.sitelinks) {
+      if (entity.sitelinks.frwiki) wikiRef = { lang: 'fr', title: entity.sitelinks.frwiki.title };
+      else if (entity.sitelinks.enwiki) wikiRef = { lang: 'en', title: entity.sitelinks.enwiki.title };
+    }
+    const label = (entity.labels && ((entity.labels.fr && entity.labels.fr.value) || (entity.labels.en && entity.labels.en.value))) || '';
+    const description = (entity.descriptions && ((entity.descriptions.fr && entity.descriptions.fr.value) || (entity.descriptions.en && entity.descriptions.en.value))) || '';
+    const p18Arr = entity.claims && entity.claims.P18;
+    const p18File = (Array.isArray(p18Arr) && p18Arr[0] && p18Arr[0].mainsnak && p18Arr[0].mainsnak.datavalue)
+      ? p18Arr[0].mainsnak.datavalue.value
+      : null;
+
+    return { qid: id, label, description, wikiRef, p18File };
+  }
+
+  async _fetchCommonsFileThumb(rawCommons) {
+    if (!rawCommons || typeof rawCommons !== 'string') return null;
+    const val = rawCommons.trim();
+    if (!val) return null;
+
+    let apiUrl = '';
+    if (/^Category:/i.test(val)) {
+      apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&generator=categorymembers&gcmtitle=${encodeURIComponent(val)}&gcmtype=file&gcmlimit=1&prop=imageinfo&iiprop=url&iiurlwidth=360&format=json&origin=*`;
+    } else {
+      const fileTitle = /^File:/i.test(val) ? val : `File:${val}`;
+      apiUrl = `https://commons.wikimedia.org/w/api.php?action=query&titles=${encodeURIComponent(fileTitle)}&prop=imageinfo&iiprop=url&iiurlwidth=360&format=json&origin=*`;
+    }
+    const data = await this._fetchJsonWithTimeout(apiUrl, 6000);
+    const pages = data && data.query && data.query.pages;
+    if (!pages) return null;
+    for (const p of Object.values(pages)) {
+      const ii = p && p.imageinfo && p.imageinfo[0];
+      if (ii && (ii.thumburl || ii.url)) {
+        return {
+          thumbUrl: ii.thumburl || ii.url,
+          viewerUrl: ii.descriptionurl || ii.url,
+          sourceLabel: 'Photo Wikimedia Commons'
+        };
+      }
+    }
+    return null;
+  }
+
+  async _fetchPanoramaxPhoto(lat, lon) {
+    if (isNaN(lat) || isNaN(lon)) return null;
+    const url = `https://api.panoramax.xyz/api/search?place_position=${lon.toFixed(6)},${lat.toFixed(6)}&place_distance=0-50&limit=3`;
+    const data = await this._fetchJsonWithTimeout(url, 6000);
+    const features = data && Array.isArray(data.features) ? data.features : [];
+    for (const f of features) {
+      const assets = f && f.assets;
+      const thumbUrl = (assets && ((assets.thumb && assets.thumb.href) || (assets.sd && assets.sd.href))) || null;
+      if (!thumbUrl || !/^https?:\/\//i.test(thumbUrl)) continue;
+      const rawDt = f.properties && f.properties.datetime;
+      let dateStr = '';
+      if (rawDt) {
+        const d = new Date(rawDt);
+        if (!isNaN(d.getTime())) dateStr = d.toLocaleDateString('fr-FR');
+      }
+      const viewerUrl = `https://api.panoramax.xyz/#focus=pic&pic=${encodeURIComponent(f.id)}&xyz=18/${lat.toFixed(5)}/${lon.toFixed(5)}`;
+      return {
+        thumbUrl,
+        viewerUrl,
+        dateStr,
+        sourceLabel: dateStr ? `Photo terrain Panoramax (${dateStr})` : 'Photo terrain Panoramax'
+      };
+    }
+    return null;
+  }
+
+  async _fetchCommonsGeoPhoto(lat, lon) {
+    if (isNaN(lat) || isNaN(lon)) return null;
+    const url = `https://commons.wikimedia.org/w/api.php?action=query&generator=geosearch&ggscoord=${lat}|${lon}&ggsradius=45&ggsnamespace=6&ggslimit=2&prop=imageinfo&iiprop=url&iiurlwidth=360&format=json&origin=*`;
+    const data = await this._fetchJsonWithTimeout(url, 6000);
+    const pages = data && data.query && data.query.pages;
+    if (!pages) return null;
+    for (const p of Object.values(pages)) {
+      const ii = p && p.imageinfo && p.imageinfo[0];
+      if (ii && (ii.thumburl || ii.url)) {
+        return {
+          thumbUrl: ii.thumburl || ii.url,
+          viewerUrl: ii.descriptionurl || ii.url,
+          sourceLabel: 'Photo géolocalisée Commons'
+        };
+      }
+    }
+    return null;
+  }
+
+  async _fetchCommuneForHeritage(lat, lon) {
+    if (isNaN(lat) || isNaN(lon)) return null;
+    const isFrance = (lat >= 41.0 && lat <= 51.5 && lon >= -5.5 && lon <= 10.0);
+    if (!isFrance) return null;
+    if (!this._heritageCommuneCache) this._heritageCommuneCache = new Map();
+    const cacheKey = `${lat.toFixed(3)}_${lon.toFixed(3)}`;
+    if (this._heritageCommuneCache.has(cacheKey)) return this._heritageCommuneCache.get(cacheKey);
+    const url = `https://geo.api.gouv.fr/communes?lat=${lat.toFixed(5)}&lon=${lon.toFixed(5)}&fields=nom,codeDepartement&format=json`;
+    const data = await this._fetchJsonWithTimeout(url, 4000);
+    const nom = (Array.isArray(data) && data[0] && data[0].nom) ? data[0].nom : null;
+    this._heritageCommuneCache.set(cacheKey, nom);
+    return nom;
+  }
+
+  async _resolveWikiOrWikidata(rawWiki, rawQid) {
+    const directRef = this._resolveDirectWikiRef(rawWiki);
+    if (directRef) {
+      const summary = await this.fetchWikipediaSummary(directRef);
+      if (summary) return Object.assign({ source: 'Wikipédia' }, summary);
+    }
+    const wd = await this._fetchWikidataEntity(rawQid);
+    if (!wd) return null;
+    if (wd.wikiRef) {
+      const summary = await this.fetchWikipediaSummary(wd.wikiRef);
+      if (summary) return Object.assign({ source: 'Wikipédia' }, summary);
+    }
+    if (wd.description || wd.p18File) {
+      const thumbInfo = wd.p18File ? await this._fetchCommonsFileThumb(wd.p18File) : null;
+      return {
+        title: wd.label || wd.qid,
+        extract: wd.description || '',
+        thumbnail: thumbInfo ? thumbInfo.thumbUrl : null,
+        url: `https://www.wikidata.org/wiki/${wd.qid}`,
+        source: 'Wikidata'
+      };
+    }
+    return null;
+  }
+
+  async _fetchGeoWikiFallback(rawName, lat, lon) {
+    if (!rawName || rawName.length < 4 || isNaN(lat) || isNaN(lon)) return null;
+    const STOPS = new Set([
+      'statue', 'stele', 'plaque', 'memorial', 'chapelle', 'eglise', 'fontaine',
+      'monument', 'morts', 'croix', 'tour', 'fort', 'chateau', 'ruines', 'place',
+      'parc', 'pont', 'lavoir', 'moulin', 'grotte', 'table', 'orientation'
+    ]);
+    const tokenize = (s) => s
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter(t => t.length >= 4 && !STOPS.has(t));
+    const nameTokens = tokenize(rawName);
+    if (nameTokens.length === 0) return null;
+
+    const url = `https://fr.wikipedia.org/w/api.php?action=query&list=geosearch&gscoord=${lat}|${lon}&gsradius=40&gslimit=3&format=json&origin=*`;
+    const data = await this._fetchJsonWithTimeout(url, 4500);
+    const items = (data && data.query && data.query.geosearch) || [];
+    for (const item of items) {
+      if (!item || Number(item.dist) > 35 || !item.title) continue;
+      const titleTokens = new Set(tokenize(item.title));
+      if (nameTokens.some(tok => titleTokens.has(tok))) {
+        const summary = await this.fetchWikipediaSummary({ lang: 'fr', title: item.title });
+        if (summary) return Object.assign({ source: 'Wikipédia (à proximité)' }, summary);
+      }
+    }
+    return null;
+  }
+
+  async enrichHeritageMarkerWithWiki(safeKey, name, tags, marker, lat, lon) {
+    const rawName = (tags && (tags['name:fr'] || tags.name)) || '';
+    return this.enrichHeritageMarker(safeKey, name, rawName, tags, marker, lat, lon);
+  }
+
+  async enrichHeritageMarker(safeKey, name, rawName, tags, marker, lat, lon) {
+    if (marker._enrichChecked) return;
+    marker._enrichChecked = true;
+    tags = tags || {};
+
+    const container = document.getElementById(`heritage-enrich-${safeKey}`);
+    if (container) {
+      container.innerHTML = `<div class="mt-2 text-[10.5px] text-amber-700/80 italic">⏳ Recherche d'infos &amp; photo terrain…</div>`;
+    }
+
+    try {
+      const resolvePhoto = async () => {
+        const rawImg = (tags.image || '').trim();
+        if (/^https?:\/\/.+\.(jpe?g|png|webp|gif)(\?.*)?$/i.test(rawImg)) {
+          return { thumbUrl: rawImg, viewerUrl: rawImg, sourceLabel: 'Photo liée OSM' };
+        }
+        if (tags.wikimedia_commons) {
+          const cf = await this._fetchCommonsFileThumb(tags.wikimedia_commons);
+          if (cf) return cf;
+        }
+        const pano = await this._fetchPanoramaxPhoto(lat, lon);
+        if (pano) return pano;
+        return await this._fetchCommonsGeoPhoto(lat, lon);
+      };
+
+      const [directSummary0, subjectSummary0, fieldPhoto, commune] = await Promise.all([
+        this.enablePatrimoineWikipedia
+          ? this._resolveWikiOrWikidata(tags.wikipedia || tags['wikipedia:fr'] || tags['wikipedia:en'], tags.wikidata)
+          : Promise.resolve(null),
+        this.enablePatrimoineWikipedia
+          ? this._resolveWikiOrWikidata(tags['subject:wikipedia'] || tags['subject:wikipedia:fr'] || tags['subject:wikipedia:en'], tags['subject:wikidata'])
+          : Promise.resolve(null),
+        resolvePhoto(),
+        this._fetchCommuneForHeritage(lat, lon)
+      ]);
+
+      let directSummary = directSummary0;
+      const subjectSummary = (subjectSummary0 && (!directSummary || subjectSummary0.title !== directSummary.title))
+        ? subjectSummary0
+        : null;
+
+      if (this.enablePatrimoineWikipedia && !directSummary && !subjectSummary && rawName) {
+        directSummary = await this._fetchGeoWikiFallback(rawName, lat, lon);
+      }
+
+      marker._enrichData = { directSummary, subjectSummary, fieldPhoto, commune };
+      this._renderHeritageEnrichmentCard(safeKey, name, marker._enrichData, marker);
+    } catch (e) {
+      if (container) container.innerHTML = '';
+    }
+  }
+
+  _renderHeritageEnrichmentCard(safeKey, name, enrichData, marker = null) {
+    const container = document.getElementById(`heritage-enrich-${safeKey}`);
+    const data = enrichData || {};
+
+    const panoLink = document.getElementById(`heritage-pano-link-${safeKey}`);
+    if (panoLink && data.fieldPhoto && data.fieldPhoto.viewerUrl && /^https?:\/\//i.test(data.fieldPhoto.viewerUrl)) {
+      panoLink.href = data.fieldPhoto.viewerUrl;
+    }
+    const webLink = document.getElementById(`heritage-web-link-${safeKey}`);
+    if (webLink && data.commune) {
+      webLink.href = `https://www.google.com/search?q=${encodeURIComponent(`${name} ${data.commune}`)}`;
+    }
+
+    if (!container || container.dataset.rendered === '1') return;
+
+    const blocks = [];
+
+    if (data.commune) {
+      blocks.push(`<div class="text-[10.5px] text-slate-500 mt-1 flex items-center gap-1"><span>📍</span><span>Commune : <strong class="text-slate-700">${this._escapeHtml(data.commune)}</strong></span></div>`);
+    }
+
+    const wikiThumb = data.directSummary && data.directSummary.thumbnail;
+    if (data.fieldPhoto && data.fieldPhoto.thumbUrl && !wikiThumb) {
+      const safeThumb = this._escapeHtml(data.fieldPhoto.thumbUrl);
+      const safeViewer = this._escapeHtml(data.fieldPhoto.viewerUrl || data.fieldPhoto.thumbUrl);
+      const safeSrc = this._escapeHtml(data.fieldPhoto.sourceLabel || 'Photo terrain');
+      blocks.push(`
+        <div class="mt-2 rounded-lg overflow-hidden border border-amber-200/80 bg-slate-100 shadow-2xs">
+          <a href="${safeViewer}" target="_blank" rel="noopener noreferrer" class="block group" title="Ouvrir la photo en grand">
+            <img src="${safeThumb}" class="w-full h-20 object-cover group-hover:opacity-95 transition" alt="${this._escapeHtml(name)}" onerror="this.closest('div').style.display='none'"/>
+            <div class="px-2 py-0.5 bg-slate-900/80 text-white text-[9.5px] font-semibold flex items-center justify-between">
+              <span>📷 ${safeSrc}</span><span>↗</span>
+            </div>
           </a>
         </div>
-        ${thumbHtml}
-        <div class="text-[11px] text-slate-700 leading-snug line-clamp-3 font-normal select-text">
-          ${summary.extract}
+      `);
+    }
+
+    const renderWikiBox = (summary, headingLabel, compact = false) => {
+      if (!summary || (!summary.extract && !summary.thumbnail)) return '';
+      const safeUrl = /^https?:\/\//i.test(summary.url || '') ? this._escapeHtml(summary.url) : '#';
+      const safeTitle = this._escapeHtml(summary.title || '');
+      const safeExtract = this._escapeHtml(summary.extract || '');
+      const thumbImgClass = compact
+        ? 'max-h-20 w-auto max-w-full object-contain rounded shadow-xs'
+        : 'w-full h-16 object-cover rounded shadow-xs';
+      const thumbHtml = summary.thumbnail ? `
+        <div class="mb-1.5 rounded overflow-hidden max-h-20 bg-slate-100 flex items-center justify-center border border-amber-200/50">
+          <img src="${this._escapeHtml(summary.thumbnail)}" class="${thumbImgClass}" alt="${safeTitle}" onerror="this.parentElement.style.display='none'"/>
         </div>
-      </div>
-    `;
-    container.classList.remove('empty:hidden');
+      ` : '';
+      return `
+        <div class="mt-2 pt-2 border-t border-amber-200/80 bg-gradient-to-b from-amber-50/90 to-amber-100/50 px-2 py-1.5 rounded-lg shadow-inner">
+          <div class="flex items-center justify-between text-[11px] font-bold text-slate-800 mb-1">
+            <span class="flex items-center gap-1 text-amber-900 font-black"><span>${compact ? '🎗️' : '📖'}</span> <span>${this._escapeHtml(headingLabel)}</span></span>
+            <a href="${safeUrl}" target="_blank" rel="noopener noreferrer" style="color:#1d4ed8" class="text-[10px] text-blue-600 hover:text-blue-800 hover:underline flex items-center gap-0.5 font-bold">
+              <span>Voir fiche</span> <span>↗</span>
+            </a>
+          </div>
+          ${compact && safeTitle ? `<div class="text-[11px] font-bold text-slate-900 mb-0.5">${safeTitle}</div>` : ''}
+          ${thumbHtml}
+          ${safeExtract ? `<div class="text-[11px] text-slate-700 leading-snug ${compact ? 'line-clamp-2' : 'line-clamp-3'} font-normal select-text">${safeExtract}</div>` : ''}
+        </div>
+      `;
+    };
+
+    if (data.directSummary) {
+      blocks.push(renderWikiBox(data.directSummary, data.directSummary.source || 'Wikipédia', false));
+    }
+    if (data.subjectSummary) {
+      blocks.push(renderWikiBox(data.subjectSummary, `Sujet commémoré (${data.subjectSummary.source || 'Wikipédia'})`, true));
+    }
+
+    container.innerHTML = blocks.join('');
+    container.dataset.rendered = '1';
+    if (blocks.length > 0) {
+      container.classList.remove('empty:hidden');
+    }
+    const popup = marker && marker.getPopup && marker.getPopup();
+    if (popup && popup.isOpen && popup.isOpen()) {
+      try {
+        popup.update();
+      } catch (e) {}
+    }
   }
 
   async resolveWikipediaReference(name, tags) {
     if (!this.enablePatrimoineWikipedia) return null;
     if (!tags) tags = {};
-    // 1. Tag wikipedia direct (ex: "fr:Château de...", "https://fr.wikipedia.org/wiki/...")
-    const rawWiki = tags.wikipedia || tags['wikipedia:fr'] || tags['wikipedia:en'];
-    if (rawWiki && typeof rawWiki === 'string') {
-      let lang = 'fr';
-      let title = rawWiki.trim();
-      if (title.startsWith('http://') || title.startsWith('https://')) {
-        const match = title.match(/([a-z]{2})\.wikipedia\.org\/wiki\/(.+)/i);
-        if (match) {
-          lang = match[1].toLowerCase();
-          title = decodeURIComponent(match[2]);
-        }
-      } else if (title.includes(':')) {
-        const parts = title.split(':');
-        lang = parts[0].toLowerCase();
-        title = parts.slice(1).join(':').trim();
-      }
-      return { lang, title: title.replace(/_/g, ' ') };
-    }
-
-    // 2. Tag wikidata direct (ex: "Q123456") -> résolution du sitelink frwiki
-    const wikidata = tags.wikidata;
-    if (wikidata && typeof wikidata === 'string' && /^Q\d+$/.test(wikidata.trim())) {
-      try {
-        const wUrl = `https://www.wikidata.org/w/api.php?action=wbgetentities&ids=${wikidata.trim()}&props=sitelinks&sitefilter=frwiki|enwiki&format=json&origin=*`;
-        const res = await fetch(wUrl);
-        if (res.ok) {
-          const data = await res.json();
-          const entity = data.entities && data.entities[wikidata.trim()];
-          if (entity && entity.sitelinks) {
-            if (entity.sitelinks.frwiki) {
-              return { lang: 'fr', title: entity.sitelinks.frwiki.title };
-            } else if (entity.sitelinks.enwiki) {
-              return { lang: 'en', title: entity.sitelinks.enwiki.title };
-            }
-          }
-        }
-      } catch (e) {
-        // Silencieux
-      }
-    }
-
-    // Aucun tag officiel wikipedia ou wikidata certifié -> aucun affichage
-    // (Évite strictement les homonymies absurdes comme "Le Capucin" -> cheval de course)
-    return null;
+    const direct = this._resolveDirectWikiRef(tags.wikipedia || tags['wikipedia:fr'] || tags['wikipedia:en']);
+    if (direct) return direct;
+    const wd = await this._fetchWikidataEntity(tags.wikidata);
+    return (wd && wd.wikiRef) ? wd.wikiRef : null;
   }
 
   async fetchWikipediaSummary(wikiRef) {
@@ -10546,21 +10969,15 @@ displayStandaloneGpxTrack(gpxData, fileName, preferredColor = null) {
     const lang = wikiRef.lang || 'fr';
     const encTitle = encodeURIComponent(wikiRef.title.replace(/ /g, '_'));
     const url = `https://${lang}.wikipedia.org/api/rest_v1/page/summary/${encTitle}`;
-    try {
-      const res = await fetch(url, { headers: { 'Accept': 'application/json' } });
-      if (!res.ok) return null;
-      const data = await res.json();
-      if (data.type === 'disambiguation' || !data.extract) return null;
-      return {
-        title: data.title || wikiRef.title,
-        extract: data.extract,
-        description: data.description || '',
-        thumbnail: (data.thumbnail && data.thumbnail.source) ? data.thumbnail.source : null,
-        url: (data.content_urls && data.content_urls.desktop) ? data.content_urls.desktop.page : `https://${lang}.wikipedia.org/wiki/${encTitle}`
-      };
-    } catch (e) {
-      return null;
-    }
+    const data = await this._fetchJsonWithTimeout(url, 6000);
+    if (!data || data.type === 'disambiguation' || !data.extract) return null;
+    return {
+      title: data.title || wikiRef.title,
+      extract: data.extract,
+      description: data.description || '',
+      thumbnail: (data.thumbnail && data.thumbnail.source) ? data.thumbnail.source : null,
+      url: (data.content_urls && data.content_urls.desktop) ? data.content_urls.desktop.page : `https://${lang}.wikipedia.org/wiki/${encTitle}`
+    };
   }
 
   // =========================================================================

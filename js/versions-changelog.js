@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.25';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.26';
   window.MAPRANDO_CURRENT_DATE = '04/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.26',
+      date: '04/12/2026',
+      builds: 'v276',
+      title: 'Enrichissement complet du module Patrimoine & Mémoriaux',
+      details: 'Exploitation étendue des fiches OSM (inscriptions gravées, sujet et conflit commémorés, auteur, matériau, 19 sous-types de mémoriaux, polygones way, lien Base Mérimée POP), enrichissement automatique au clic via subject:wikipedia/subject:wikidata, Wikidata (description et photo P18), photos terrain Panoramax / Wikimedia Commons et recherche contextuelle par commune + lien OSM direct.'
+    },
     {
       version: 'α3.25',
       date: '04/12/2026',
