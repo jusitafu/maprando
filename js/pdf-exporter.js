@@ -14,6 +14,177 @@ class PDFExporter {
   }
 
   /**
+   * Extrait l'ensemble des points {lat, lon} d'une fiche rando ou d'une collection multi-traces.
+   */
+  static _extractTrackPoints(source) {
+    const out = [];
+    if (!source) return out;
+    const pushPts = (arr) => {
+      if (!Array.isArray(arr)) return;
+      for (const p of arr) {
+        if (p && Number.isFinite(Number(p.lat)) && Number.isFinite(Number(p.lon))) {
+          out.push({ lat: Number(p.lat), lon: Number(p.lon) });
+        }
+      }
+    };
+    if (Array.isArray(source.tracks) && source.tracks.length > 0) {
+      source.tracks.forEach(t => pushPts(t && t.points));
+    }
+    if (out.length === 0 && Array.isArray(source.points)) {
+      pushPts(source.points);
+    }
+    if (out.length === 0 && source.rawGpx && typeof GPXParser !== 'undefined') {
+      try {
+        const parsed = GPXParser.parse(source.rawGpx, source.filename || 'trace.gpx');
+        pushPts(parsed && parsed.points);
+      } catch (e) {}
+    }
+    return out;
+  }
+
+  /**
+   * Prépare un objet pseudoHike unifié à partir de options.tracks ou options.hike pour les exports de zone.
+   */
+  static _buildAreaPseudoHike(bounds, options = {}) {
+    const pseudoHike = { bounds: bounds, points: [], tracks: [] };
+    if (options.tracks && options.tracks.length > 0) {
+      pseudoHike.tracks = options.tracks;
+      const t0 = options.tracks[0];
+      if (t0 && t0.points && t0.points.length > 0) {
+        pseudoHike.points = t0.points;
+        pseudoHike.startPoint = t0.startPoint || { lat: t0.points[0].lat, lon: t0.points[0].lon };
+        pseudoHike.endPoint = t0.endPoint || { lat: t0.points[t0.points.length - 1].lat, lon: t0.points[t0.points.length - 1].lon };
+        pseudoHike.isLoop = !!t0.isLoop;
+      }
+    } else if (options.hike) {
+      const srcHike = options.hike;
+      if (srcHike.tracks && srcHike.tracks.length > 0) pseudoHike.tracks = srcHike.tracks;
+      let pts = srcHike.points;
+      if ((!pts || pts.length === 0) && srcHike.rawGpx && typeof GPXParser !== 'undefined') {
+        try { pts = GPXParser.parse(srcHike.rawGpx, srcHike.filename || 'trace.gpx').points || []; } catch (e) { pts = []; }
+      }
+      if (pts && pts.length > 0) {
+        pseudoHike.points = pts;
+        pseudoHike.startPoint = srcHike.startPoint || { lat: pts[0].lat, lon: pts[0].lon };
+        pseudoHike.endPoint = srcHike.endPoint || { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon };
+        pseudoHike.isLoop = !!srcHike.isLoop;
+        if (!pseudoHike.tracks || pseudoHike.tracks.length === 0) {
+          pseudoHike.tracks = [{
+            name: srcHike.name || 'Tracé GPX',
+            points: pts,
+            color: options.trackColor || '#1d4ed8',
+            distance: srcHike.distance || srcHike.distanceKm || null,
+            startPoint: pseudoHike.startPoint,
+            endPoint: pseudoHike.endPoint,
+            isLoop: pseudoHike.isLoop
+          }];
+        }
+      }
+    }
+    return pseudoHike;
+  }
+
+  /**
+   * Calcule l'emprise Mercator conforme et le cadre papier optimisé au plus près de la trace.
+   */
+  static _computeTightTrackBox(source, maxBoxW_mm, maxBoxH_mm, framingMode = 'tight', corridorRadiusM = 350, opts = {}) {
+    const pts = this._extractTrackPoints(source);
+    if (pts.length === 0) return null;
+
+    let minLat = 90, maxLat = -90, minLon = 180, maxLon = -180;
+    for (const p of pts) {
+      if (p.lat < minLat) minLat = p.lat;
+      if (p.lat > maxLat) maxLat = p.lat;
+      if (p.lon < minLon) minLon = p.lon;
+      if (p.lon > maxLon) maxLon = p.lon;
+    }
+
+    const centerLat = (minLat + maxLat) / 2;
+    const centerLon = (minLon + maxLon) / 2;
+    const metersPerLat = 111139;
+    const metersPerLon = Math.max(1000, 111139 * Math.cos((centerLat * Math.PI) / 180));
+
+    const trackW_m = Math.max(20, (maxLon - minLon) * metersPerLon);
+    const trackH_m = Math.max(20, (maxLat - minLat) * metersPerLat);
+
+    const isCorridor = (framingMode === 'corridor');
+    const radM = Math.max(80, Number(corridorRadiusM) || 350);
+    const padM = isCorridor ? (radM + 45) : Math.max(55, Math.max(trackW_m, trackH_m) * 0.04);
+
+    const needW_m = trackW_m + (2 * padM);
+    const needH_m = trackH_m + (2 * padM);
+
+    const minW = Number.isFinite(opts.minW) ? opts.minW : 55;
+    const minH = Number.isFinite(opts.minH) ? opts.minH : 55;
+    const fixedScale = Number(opts.fixedScale) || 0;
+
+    let boxW, boxH, finalScale, groundW_m, groundH_m;
+    if (fixedScale > 0) {
+      finalScale = fixedScale;
+      const reqW = (needW_m / finalScale) * 1000;
+      const reqH = (needH_m / finalScale) * 1000;
+      boxW = Math.round(Math.max(minW, Math.min(maxBoxW_mm, reqW)) * 10) / 10;
+      boxH = Math.round(Math.max(minH, Math.min(maxBoxH_mm, reqH)) * 10) / 10;
+      groundW_m = (boxW / 1000) * finalScale;
+      groundH_m = (boxH / 1000) * finalScale;
+    } else {
+      if ((needW_m / maxBoxW_mm) >= (needH_m / maxBoxH_mm)) {
+        boxW = Math.round(maxBoxW_mm * 10) / 10;
+        boxH = Math.round(Math.max(minH, Math.min(maxBoxH_mm, maxBoxW_mm * (needH_m / needW_m))) * 10) / 10;
+      } else {
+        boxH = Math.round(maxBoxH_mm * 10) / 10;
+        boxW = Math.round(Math.max(minW, Math.min(maxBoxW_mm, maxBoxH_mm * (needW_m / needH_m))) * 10) / 10;
+      }
+      groundW_m = Math.max(needW_m, needH_m * (boxW / boxH));
+      groundH_m = groundW_m * (boxH / boxW);
+      finalScale = Math.max(1000, Math.round((groundH_m / (boxH / 1000)) / 100) * 100);
+    }
+
+    const lon2n = (lon) => (lon + 180) / 360;
+    const lat2n = (lat) => (1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2;
+    const n2lon = (x) => x * 360 - 180;
+    const n2lat = (y) => (180 / Math.PI) * Math.atan(0.5 * (Math.exp(Math.PI - 2 * Math.PI * y) - Math.exp(-(Math.PI - 2 * Math.PI * y))));
+
+    const txC = lon2n(centerLon);
+    const tyC = lat2n(centerLat);
+    const dTx = (groundW_m / metersPerLon) / 360;
+    const dTy = dTx * (boxH / boxW);
+
+    const bMinLon = n2lon(txC - dTx / 2);
+    const bMaxLon = n2lon(txC + dTx / 2);
+    const bMaxLat = n2lat(tyC - dTy / 2);
+    const bMinLat = n2lat(tyC + dTy / 2);
+
+    return {
+      bounds: [[bMinLat, bMinLon], [bMaxLat, bMaxLon]],
+      boxW,
+      boxH,
+      finalScale,
+      centerLat,
+      centerLon
+    };
+  }
+
+  /**
+   * Trace la référence verticale IGN TOP 25 centrée dans [bandTop, bandBot] en angle 270° sans débordement.
+   */
+  static _drawVerticalIgnText(doc, ignSheetInfo, xIgn, bandTop, bandBot, fontSize = 5.2, colorRgb = [30, 41, 59]) {
+    if (!ignSheetInfo || !ignSheetInfo.verticalText) return;
+    const availH = bandBot - bandTop;
+    if (availH < 35) return;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(fontSize);
+    doc.setTextColor(colorRgb[0], colorRgb[1], colorRgb[2]);
+    let vTxt = ignSheetInfo.verticalText;
+    while (doc.getTextWidth(vTxt) > availH && vTxt.length > 6) {
+      vTxt = vTxt.slice(0, -4).trimEnd() + '...';
+    }
+    const finalW = doc.getTextWidth(vTxt);
+    const yStart = bandTop + (availH - finalW) / 2;
+    doc.text(vTxt, xIgn, yStart, { angle: 270 });
+  }
+
+  /**
    * Identifie la (ou les) feuille(s) IGN TOP 25 / Série Bleue couvrant l'emprise géographique
    * Retourne la référence commerciale (ex: 3346 OT), le titre officiel, l'année d'édition papier
    * et le libellé à apposer sur le côté droit de la carte imprimée.
@@ -355,26 +526,15 @@ class PDFExporter {
 
     // Référence IGN TOP 25 verticale sur le bord droit extérieur de la Feuille 2/2 uniquement
     if (ignSheetInfo && ignSheetInfo.verticalText && pageIdx === 1) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(5.2);
-      doc.setTextColor(30, 41, 59);
       const bandTop = !isHorizontalSplit ? Math.max(mapY + 6, 26) : (mapY + 6);
       const bandBot = mapY + mapH - 6;
-      const maxVLen = Math.max(30, bandBot - bandTop);
-      let vTxt = ignSheetInfo.verticalText;
-      while (doc.getTextWidth(vTxt) > maxVLen && vTxt.length > 6) {
-        vTxt = vTxt.slice(0, -4).trimEnd() + '...';
-      }
-      const finalW = doc.getTextWidth(vTxt);
-      const xIgn = pageWidth - 4.2;
-      const yStart = bandTop + ((bandBot - bandTop) - finalW) / 2;
-      doc.text(vTxt, xIgn, yStart, { angle: 270 });
+      this._drawVerticalIgnText(doc, ignSheetInfo, pageWidth - 4.2, bandTop, bandBot, 5.2, [30, 41, 59]);
     }
 
     // Barre d'échelle vraie + carroyage UTM en pied de carte (sauf Feuille 1/2 NORD dont le bas est à ras bord)
     if (isHorizontalSplit || pageIdx === 1) {
-      const xLeft = isHorizontalSplit ? (pageIdx === 0 ? Math.max(16, mapX) : 24) : mapX;
-      const xRight = isHorizontalSplit ? (pageIdx === 0 ? (pageWidth - 24) : Math.min(pageWidth - 16, mapX + mapW)) : (mapX + mapW);
+      const xLeft = isHorizontalSplit ? (pageIdx === 0 ? 16 : 24) : 16;
+      const xRight = isHorizontalSplit ? (pageIdx === 0 ? (pageWidth - 24) : (pageWidth - 16)) : (pageWidth - 16);
       const calibY = isHorizontalSplit ? Math.min(pageHeight - 11.5, mapY + mapH + 8.5) : Math.min(pageHeight - 13.0, mapY + mapH + 11.5);
       const calibX = xLeft;
       doc.setDrawColor(15, 23, 42);
@@ -590,6 +750,8 @@ class PDFExporter {
     const includeProfile = options.includeProfile === true;
     const includeNotes = options.includeNotes !== false;
     const showUtm = options.showUtmGrid !== false;
+    const trackFraming = options.trackFraming || 'standard';
+    const corridorRadiusM = parseInt(options.corridorRadiusM, 10) || 350;
 
     const doc = new jsPDF({
       orientation: sheetOrient,
@@ -604,7 +766,7 @@ class PDFExporter {
     const maxTotalW = isHorizontalSplit ? 368 : 265;
     const maxTotalH = isHorizontalSplit ? 241 : 336;
 
-    // Déterminer l'emprise centrée sur la trace avec ~10% de marge et proportions exactes A3 (sans déformation)
+    // Déterminer l'emprise centrée sur la trace
     let pts = hike.points || [];
     if (pts.length === 0 && hike.rawGpx && typeof GPXParser !== 'undefined') {
       try {
@@ -628,8 +790,8 @@ class PDFExporter {
       bounds = [[sp.lat - 0.015, sp.lon - 0.015], [sp.lat + 0.015, sp.lon + 0.015]];
     }
 
-    const centerLat = (bounds[0][0] + bounds[1][0]) / 2;
-    const centerLon = (bounds[0][1] + bounds[1][1]) / 2;
+    let centerLat = (bounds[0][0] + bounds[1][0]) / 2;
+    let centerLon = (bounds[0][1] + bounds[1][1]) / 2;
     const metersPerLat = 111139;
     const metersPerLon = 111139 * Math.cos((centerLat * Math.PI) / 180);
 
@@ -644,11 +806,29 @@ class PDFExporter {
 
     const dLatHalf = (targetGroundH / metersPerLat) / 2;
     const dLonHalf = (targetGroundW / metersPerLon) / 2;
-    const actualBounds = [
+    let effMapW = maxTotalW;
+    let effMapH = maxTotalH;
+    let actualBounds = [
       [centerLat - dLatHalf, centerLon - dLonHalf],
       [centerLat + dLatHalf, centerLon + dLonHalf]
     ];
-    const finalScale = Math.max(1000, Math.round((targetGroundH / (maxTotalH / 1000)) / 100) * 100);
+    let finalScale = Math.max(1000, Math.round((targetGroundH / (maxTotalH / 1000)) / 100) * 100);
+
+    if ((trackFraming === 'tight' || trackFraming === 'corridor') && (pts.length > 0 || (hike.tracks && hike.tracks.length > 0))) {
+      const tight = this._computeTightTrackBox(
+        { points: pts, tracks: hike.tracks, rawGpx: hike.rawGpx },
+        maxTotalW, maxTotalH, trackFraming, corridorRadiusM,
+        { minW: isHorizontalSplit ? 80 : 60, minH: isHorizontalSplit ? 60 : 80 }
+      );
+      if (tight) {
+        effMapW = tight.boxW;
+        effMapH = tight.boxH;
+        actualBounds = tight.bounds;
+        finalScale = tight.finalScale;
+        centerLat = tight.centerLat;
+        centerLon = tight.centerLon;
+      }
+    }
 
     const isInsideFrance = (centerLat >= 41.0 && centerLat <= 51.5 && centerLon >= -5.5 && centerLon <= 10.0);
     const layerNames = {
@@ -674,8 +854,8 @@ class PDFExporter {
       maxTotalW,
       maxTotalH,
       overlapMm,
-      effMapW: maxTotalW,
-      effMapH: maxTotalH,
+      effMapW,
+      effMapH,
       actualBounds,
       finalScale,
       pseudoHike,
@@ -882,6 +1062,8 @@ class PDFExporter {
     const showUtm = options.showUtmGrid !== false;
     const scaleMode = options.scaleMode || 'custom';
     const userScaleDenom = parseInt(options.scaleDenom, 10) || 25000;
+    const trackFraming = options.trackFraming || 'standard';
+    const corridorRadiusM = parseInt(options.corridorRadiusM, 10) || 350;
 
     const doc = new jsPDF({
       orientation: sheetOrient,
@@ -896,12 +1078,15 @@ class PDFExporter {
     const maxTotalW = isHorizontalSplit ? 368 : 265;
     const maxTotalH = isHorizontalSplit ? 241 : 336;
 
+    const pseudoHike = this._buildAreaPseudoHike(bounds, options);
+    const hasTrackPts = this._extractTrackPoints(pseudoHike).length > 0;
+
     let minLat = bounds[0][0];
     let minLon = bounds[0][1];
     let maxLat = bounds[1][0];
     let maxLon = bounds[1][1];
-    const origCenterLat = (minLat + maxLat) / 2;
-    const origCenterLon = (minLon + maxLon) / 2;
+    let origCenterLat = (minLat + maxLat) / 2;
+    let origCenterLon = (minLon + maxLon) / 2;
     const metersPerLat = 111139;
     const metersPerLon = 111139 * Math.cos((origCenterLat * Math.PI) / 180);
 
@@ -910,81 +1095,70 @@ class PDFExporter {
     let finalScale = userScaleDenom;
     let actualBounds;
 
-    if (scaleMode === 'custom' && userScaleDenom > 0) {
-      finalScale = userScaleDenom;
-      const groundW_m = (maxTotalW / 1000) * finalScale;
-      const groundH_m = (maxTotalH / 1000) * finalScale;
-      const dLat = groundH_m / metersPerLat;
-      const dLon = groundW_m / metersPerLon;
-      minLat = origCenterLat - dLat / 2;
-      maxLat = origCenterLat + dLat / 2;
-      minLon = origCenterLon - dLon / 2;
-      maxLon = origCenterLon + dLon / 2;
-      actualBounds = [[minLat, minLon], [maxLat, maxLon]];
-    } else {
-      const origMetersY = Math.max(1, Math.abs(maxLat - minLat) * metersPerLat);
-      const origMetersX = Math.max(1, Math.abs(maxLon - minLon) * metersPerLon);
-      const aspectSel = origMetersX / origMetersY;
-      const aspectMax = maxTotalW / maxTotalH;
-
-      if (aspectSel >= aspectMax) {
-        effMapW = maxTotalW;
-        effMapH = Math.max(60, Math.round((effMapW / aspectSel) * 10) / 10);
-      } else {
-        effMapH = maxTotalH;
-        effMapW = Math.max(60, Math.round((effMapH * aspectSel) * 10) / 10);
-      }
-
-      // Si une sélection extrêmement allongée force effMapW ou effMapH à 60 mm, ajuster les bornes pour zéro déformation
-      const targetGroundX = Math.max(origMetersX, origMetersY * (effMapW / effMapH));
-      const targetGroundY = targetGroundX * (effMapH / effMapW);
-      const dLat = targetGroundY / metersPerLat;
-      const dLon = targetGroundX / metersPerLon;
-      minLat = origCenterLat - dLat / 2;
-      maxLat = origCenterLat + dLat / 2;
-      minLon = origCenterLon - dLon / 2;
-      maxLon = origCenterLon + dLon / 2;
-      actualBounds = [[minLat, minLon], [maxLat, maxLon]];
-      finalScale = Math.round((targetGroundY / (effMapH / 1000)) / 100) * 100;
-    }
-
-    const ignSheetInfo = (mapLayer === 'igntop25' || mapLayer === 'ign') ? this.getIgnSheetInfoForBounds(actualBounds) : null;
-
-    const pseudoHike = { bounds: actualBounds, points: [], tracks: [] };
-    if (options.tracks && options.tracks.length > 0) {
-      pseudoHike.tracks = options.tracks;
-      const t0 = options.tracks[0];
-      if (t0.points && t0.points.length > 0) {
-        pseudoHike.points = t0.points;
-        pseudoHike.startPoint = t0.startPoint || { lat: t0.points[0].lat, lon: t0.points[0].lon };
-        pseudoHike.endPoint = t0.endPoint || { lat: t0.points[t0.points.length - 1].lat, lon: t0.points[t0.points.length - 1].lon };
-        pseudoHike.isLoop = !!t0.isLoop;
-      }
-    } else if (options.hike) {
-      const srcHike = options.hike;
-      if (srcHike.tracks && srcHike.tracks.length > 0) pseudoHike.tracks = srcHike.tracks;
-      let pts = srcHike.points;
-      if ((!pts || pts.length === 0) && srcHike.rawGpx && typeof GPXParser !== 'undefined') {
-        try { pts = GPXParser.parse(srcHike.rawGpx, srcHike.filename || 'trace.gpx').points || []; } catch (e) { pts = []; }
-      }
-      if (pts && pts.length > 0) {
-        pseudoHike.points = pts;
-        pseudoHike.startPoint = srcHike.startPoint || { lat: pts[0].lat, lon: pts[0].lon };
-        pseudoHike.endPoint = srcHike.endPoint || { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon };
-        pseudoHike.isLoop = !!srcHike.isLoop;
-        if (!pseudoHike.tracks || pseudoHike.tracks.length === 0) {
-          pseudoHike.tracks = [{
-            name: srcHike.name || 'Trace GPX',
-            points: pts,
-            color: options.trackColor || '#1d4ed8',
-            distance: srcHike.distance || srcHike.distanceKm || null,
-            startPoint: pseudoHike.startPoint,
-            endPoint: pseudoHike.endPoint,
-            isLoop: pseudoHike.isLoop
-          }];
+    if (hasTrackPts && (trackFraming === 'tight' || trackFraming === 'corridor')) {
+      const tight = this._computeTightTrackBox(
+        pseudoHike, maxTotalW, maxTotalH, trackFraming, corridorRadiusM,
+        {
+          minW: isHorizontalSplit ? 80 : 60,
+          minH: isHorizontalSplit ? 60 : 80,
+          fixedScale: (scaleMode === 'custom' && userScaleDenom > 0) ? userScaleDenom : 0
         }
+      );
+      if (tight) {
+        effMapW = tight.boxW;
+        effMapH = tight.boxH;
+        actualBounds = tight.bounds;
+        finalScale = tight.finalScale;
+        minLat = actualBounds[0][0];
+        minLon = actualBounds[0][1];
+        maxLat = actualBounds[1][0];
+        maxLon = actualBounds[1][1];
+        origCenterLat = tight.centerLat;
+        origCenterLon = tight.centerLon;
       }
     }
+
+    if (!actualBounds) {
+      if (scaleMode === 'custom' && userScaleDenom > 0) {
+        finalScale = userScaleDenom;
+        const groundW_m = (maxTotalW / 1000) * finalScale;
+        const groundH_m = (maxTotalH / 1000) * finalScale;
+        const dLat = groundH_m / metersPerLat;
+        const dLon = groundW_m / metersPerLon;
+        minLat = origCenterLat - dLat / 2;
+        maxLat = origCenterLat + dLat / 2;
+        minLon = origCenterLon - dLon / 2;
+        maxLon = origCenterLon + dLon / 2;
+        actualBounds = [[minLat, minLon], [maxLat, maxLon]];
+      } else {
+        const origMetersY = Math.max(1, Math.abs(maxLat - minLat) * metersPerLat);
+        const origMetersX = Math.max(1, Math.abs(maxLon - minLon) * metersPerLon);
+        const aspectSel = origMetersX / origMetersY;
+        const aspectMax = maxTotalW / maxTotalH;
+
+        if (aspectSel >= aspectMax) {
+          effMapW = maxTotalW;
+          effMapH = Math.max(60, Math.round((effMapW / aspectSel) * 10) / 10);
+        } else {
+          effMapH = maxTotalH;
+          effMapW = Math.max(60, Math.round((effMapH * aspectSel) * 10) / 10);
+        }
+
+        const targetGroundX = Math.max(origMetersX, origMetersY * (effMapW / effMapH));
+        const targetGroundY = targetGroundX * (effMapH / effMapW);
+        const dLat = targetGroundY / metersPerLat;
+        const dLon = targetGroundX / metersPerLon;
+        minLat = origCenterLat - dLat / 2;
+        maxLat = origCenterLat + dLat / 2;
+        minLon = origCenterLon - dLon / 2;
+        maxLon = origCenterLon + dLon / 2;
+        actualBounds = [[minLat, minLon], [maxLat, maxLon]];
+        finalScale = Math.round((targetGroundY / (effMapH / 1000)) / 100) * 100;
+      }
+    }
+
+    pseudoHike.bounds = actualBounds;
+    const ignSheetInfo = (mapLayer === 'igntop25' || mapLayer === 'ign') ? this.getIgnSheetInfoForBounds(actualBounds) : null;
 
     const dKmW = Math.abs(maxLon - minLon) * 111.139 * Math.cos((origCenterLat * Math.PI) / 180);
     const dKmH = Math.abs(maxLat - minLat) * 111.139;
@@ -1110,6 +1284,9 @@ static async exportFichePDF(hike, options = {}) {
     const includeProfile = options.includeProfile !== false;
     const includeNotes = options.includeNotes !== false;
     const layoutStyle = options.layoutStyle || 'overlay'; // 'overlay' or 'columns'
+    const trackFraming = options.trackFraming || 'standard';
+    const corridorRadiusM = parseInt(options.corridorRadiusM, 10) || 350;
+    const isMinimalFraming = (trackFraming === 'tight' || trackFraming === 'corridor');
 
     const doc = new jsPDF({
       orientation: orientation,
@@ -1237,71 +1414,138 @@ static async exportFichePDF(hike, options = {}) {
 
       if (layoutStyle === 'overlay' && includeMap) {
         // -----------------------------------------------------------------------
-        // OPTION 1 : CARTE PANORAMIQUE AVEC PROFIL INCRUSTÉ EN COIN LIBRE
+        // OPTION 1 : CARTE PANORAMIQUE AVEC PROFIL INCRUSTÉ EN COIN LIBRE OU EN COLONNE LIBÉRÉE
         // -----------------------------------------------------------------------
         const mapX = margin;
         const mapY = currentY;
         const mapW = contentWidth;
         const mapH = availableH;
+        const actualMapY = mapY + 9.0;
+        const actualMapH = mapH - 10.0;
+
+        let drawMapX = mapX;
+        let drawMapY = actualMapY;
+        let drawMapW = mapW;
+        let drawMapH = actualMapH;
+        let renderCustomPad = null;
+        let sideColumnMode = false;
+        let tightScaleInfo = null;
+        let hikeForRender = hike;
+        const hasCustomNotes = includeNotes && !!(hike.notes && hike.notes.trim().length > 0);
+
+        if (isMinimalFraming) {
+          const tight = this._computeTightTrackBox(hike, mapW, actualMapH, trackFraming, corridorRadiusM, { minW: 70, minH: 55 });
+          if (tight) {
+            tightScaleInfo = tight;
+            drawMapW = tight.boxW;
+            drawMapH = tight.boxH;
+            if ((includeProfile || hasCustomNotes) && (mapW - drawMapW >= 74)) {
+              sideColumnMode = true;
+              drawMapX = mapX;
+              drawMapY = actualMapY + (actualMapH - drawMapH) / 2;
+            } else {
+              drawMapX = mapX + (mapW - drawMapW) / 2;
+              drawMapY = actualMapY + (actualMapH - drawMapH) / 2;
+            }
+            renderCustomPad = 1.0;
+            hikeForRender = Object.assign({}, hike, { bounds: tight.bounds });
+          }
+        }
+
+        const framingBadge = trackFraming === 'corridor'
+          ? ` • CORRIDOR ±${corridorRadiusM} m`
+          : (trackFraming === 'tight' ? ' • CADRAGE SERRÉ' : '');
+        const scaleInfoStr = tightScaleInfo ? ` • 1:${this._fmtScaleInt(tightScaleInfo.finalScale)}` : '';
 
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(isA3 ? 10.5 : 9);
         doc.setTextColor(15, 23, 42);
-        doc.text(`1. CARTE PANORAMIQUE & ITINÉRAIRE (${layerLabel})`, mapX, mapY + 3.5);
-
-        const actualMapY = mapY + 5;
-        const actualMapH = mapH - 6;
+        doc.text(`1. CARTE & ITINÉRAIRE (${layerLabel}${framingBadge}${scaleInfoStr})`, mapX, mapY + 2.8);
 
         let mapResult = null;
         try {
-          const pxW = Math.round(mapW * 8.5);
-          const pxH = Math.round(actualMapH * 8.5);
-          const renderStaticOpts = Object.assign({}, options, { showUtmGrid: false });
-          mapResult = await this.renderStaticMap(hike, pxW, pxH, mapLayer, null, options.trackColor, renderStaticOpts);
+          const pxW = Math.round(drawMapW * 8.5);
+          const pxH = Math.round(drawMapH * 8.5);
+          const renderStaticOpts = Object.assign({}, options, { showUtmGrid: false, fitExactBounds: !!tightScaleInfo, paperWidthMm: drawMapW });
+          mapResult = await this.renderStaticMap(hikeForRender, pxW, pxH, mapLayer, renderCustomPad, options.trackColor, renderStaticOpts);
           const mapImgData = mapResult && mapResult.imgData ? mapResult.imgData : mapResult;
           if (mapImgData) {
-            doc.addImage(mapImgData, 'JPEG', mapX, actualMapY, mapW, actualMapH, undefined, 'SLOW');
+            doc.addImage(mapImgData, 'JPEG', drawMapX, drawMapY, drawMapW, drawMapH, undefined, 'SLOW');
             doc.setDrawColor(15, 23, 42);
             doc.setLineWidth(0.5);
-            doc.rect(mapX, actualMapY, mapW, actualMapH);
+            doc.rect(drawMapX, drawMapY, drawMapW, drawMapH);
 
             // Carroyage vectoriel UTM et valeurs en périphérie de carte (TOP 25)
             if (options.showUtmGrid !== false) {
-              const boundsForUtm = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hike.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length-1].lat, hike.points[hike.points.length-1].lon]]);
-              this.drawUtmGridVector(doc, boundsForUtm, mapX, actualMapY, mapW, actualMapH, { isA3 });
+              const boundsForUtm = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hikeForRender.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length - 1].lat, hike.points[hike.points.length - 1].lon]]);
+              this.drawUtmGridVector(doc, boundsForUtm, drawMapX, drawMapY, drawMapW, drawMapH, { isA3 });
             }
 
-            // Mention verticale IGN TOP 25 sur le bord droit de la carte
-            if (mapLayer === 'igntop25' && (hike.bounds || (hike.points && hike.points.length > 0))) {
-              const b = hike.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length-1].lat, hike.points[hike.points.length-1].lon]];
+            // Mention verticale IGN TOP 25 sur le bord droit extérieur
+            if ((mapLayer === 'igntop25' || mapLayer === 'ign') && (hikeForRender.bounds || (hike.points && hike.points.length > 0))) {
+              const b = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hikeForRender.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length - 1].lat, hike.points[hike.points.length - 1].lon]]);
               const sheetInfo = this.getIgnSheetInfoForBounds(b);
-              if (sheetInfo && sheetInfo.verticalText) {
-                doc.setFont('helvetica', 'bold');
-                doc.setFontSize(isA3 ? 6.2 : 4.8);
-                doc.setTextColor(100, 116, 139);
-                const vTextW = doc.getTextWidth(sheetInfo.verticalText);
-                const x_fiche = pageWidth - (isA3 ? 6.5 : 5.0);
-                const y_fiche_start = (actualMapY + (actualMapH / 2)) + (vTextW / 2);
-                doc.text(sheetInfo.verticalText, x_fiche, y_fiche_start, { angle: 270 });
-              }
+              this._drawVerticalIgnText(doc, sheetInfo, pageWidth - (isA3 ? 6.5 : 5.0), drawMapY + 4, drawMapY + drawMapH - 4, isA3 ? 6.2 : 4.8, [100, 116, 139]);
             }
           }
         } catch (err) {
           console.warn("Erreur image carte panoramique :", err);
         }
 
-        // Incrustation intelligente du profil altimétrique dans un coin sans trace
-        if (includeProfile && mapResult && mapResult.zoom) {
-          const cardW = isA3 ? 130 : 96;
+        if (sideColumnMode) {
+          // Colonne droite libérée automatiquement par le cadrage serré : profil & notes sans masquer la carte !
+          const rightX = mapX + drawMapW + 12;
+          const rightW = mapW - drawMapW - 12;
+          let rightY = actualMapY;
+
+          if (includeProfile) {
+            const profH = hasCustomNotes ? Math.round((availableH - 10) * 0.42) : Math.min(availableH - 10, Math.round(rightW * 0.56));
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(isA3 ? 9 : 7.8);
+            doc.setTextColor(15, 23, 42);
+            doc.text(`2. PROFIL ALTIMÉTRIQUE (${hike.distanceKm} km • D+ ${hike.elevationGain || 0} m)`, rightX, rightY + 3.5);
+            const pChartY = rightY + 5;
+            const pChartH = Math.max(24, profH - 6);
+            try {
+              const profileImgData = ElevationProfile.renderStaticChart(hike, 800, 280);
+              if (profileImgData) {
+                doc.addImage(profileImgData, 'PNG', rightX, pChartY, rightW, pChartH);
+                doc.setDrawColor(203, 213, 225);
+                doc.rect(rightX, pChartY, rightW, pChartH);
+              }
+            } catch (e) {}
+            rightY += profH + 3;
+          }
+
+          if (hasCustomNotes) {
+            const notesH = Math.max(24, (pageHeight - margin - 8) - rightY);
+            doc.setFont('helvetica', 'bold');
+            doc.setFontSize(isA3 ? 9 : 7.8);
+            doc.setTextColor(15, 23, 42);
+            doc.text("3. NOTES & INFOS PRATIQUES", rightX, rightY + 3.5);
+            const nBoxY = rightY + 5;
+            const nBoxH = Math.max(18, notesH - 6);
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(226, 232, 240);
+            doc.roundedRect(rightX, nBoxY, rightW, nBoxH, 2, 2, 'FD');
+            doc.setFont('helvetica', 'normal');
+            doc.setFontSize(isA3 ? 8 : 6.8);
+            doc.setTextColor(51, 65, 85);
+            doc.text(doc.splitTextToSize(hike.notes.trim(), rightW - 6), rightX + 3, nBoxY + 5);
+          }
+        } else if (includeProfile && mapResult && mapResult.zoom) {
+          // Incrustation intelligente du profil altimétrique dans un coin sans trace
+          const cardW = Math.min(isA3 ? 130 : 96, Math.max(50, drawMapW - 8));
           const cardH = isA3 ? 50 : 38;
           const sortedCorners = this.findBestCorners(
-            hike, mapW, actualMapH, cardW, cardH,
+            hikeForRender, drawMapW, drawMapH, cardW, cardH,
             mapResult.imgWidth, mapResult.imgHeight,
-            mapResult.zoom, mapResult.centerTileX, mapResult.centerTileY
+            mapResult.zoom, mapResult.centerTileX, mapResult.centerTileY,
+            tightScaleInfo ? mapResult.renderedBounds : null
           );
           const best = sortedCorners[0];
-          const cardX = mapX + best.rx;
-          const cardY = actualMapY + best.ry;
+          const cardX = drawMapX + best.rx;
+          const cardY = drawMapY + best.ry;
 
           // Ombre portée discrète et cadre blanc arrondi
           doc.setFillColor(15, 23, 42);
@@ -1314,7 +1558,7 @@ static async exportFichePDF(hike, options = {}) {
           const headerH = isA3 ? 7.5 : 6;
           doc.setFillColor(248, 250, 252);
           doc.roundedRect(cardX, cardY, cardW, headerH, 2.5, 2.5, 'F');
-          doc.rect(cardX, cardY + headerH - 1, cardW, 1, 'F'); // alignement bas
+          doc.rect(cardX, cardY + headerH - 1, cardW, 1, 'F');
           doc.setDrawColor(226, 232, 240);
           doc.line(cardX, cardY + headerH, cardX + cardW, cardY + headerH);
 
@@ -1336,13 +1580,13 @@ static async exportFichePDF(hike, options = {}) {
           }
 
           // Si des notes sont demandées et non vides, tenter de les incruster dans le 2ème coin libre
-          if (includeNotes && hike.notes && hike.notes.trim().length > 0 && sortedCorners.length > 1) {
+          if (hasCustomNotes && sortedCorners.length > 1) {
             const secondBest = sortedCorners[1];
             if (secondBest.inside === 0) {
-              const noteW = isA3 ? 120 : 88;
+              const noteW = Math.min(isA3 ? 120 : 88, Math.max(50, drawMapW - 8));
               const noteH = isA3 ? 36 : 28;
-              const noteX = mapX + secondBest.rx;
-              const noteY = actualMapY + secondBest.ry;
+              const noteX = drawMapX + secondBest.rx;
+              const noteY = drawMapY + secondBest.ry;
 
               doc.setFillColor(15, 23, 42);
               doc.roundedRect(noteX + 0.8, noteY + 0.8, noteW, noteH, 2.5, 2.5, 'F');
@@ -1389,31 +1633,56 @@ static async exportFichePDF(hike, options = {}) {
           const mapY = currentY;
           const mapW = (includeProfile || includeNotes) ? leftColW : contentWidth;
           const mapH = availableH;
+          const actualMapY = mapY + 9.0;
+          const actualMapH = mapH - 10.0;
+
+          let drawMapX = mapX;
+          let drawMapY = actualMapY;
+          let drawMapW = mapW;
+          let drawMapH = actualMapH;
+          let renderCustomPad = null;
+          let tightScaleInfo = null;
+          let hikeForRender = hike;
+
+          if (isMinimalFraming) {
+            const tight = this._computeTightTrackBox(hike, mapW, actualMapH, trackFraming, corridorRadiusM, { minW: 55, minH: 55 });
+            if (tight) {
+              tightScaleInfo = tight;
+              drawMapW = tight.boxW;
+              drawMapH = tight.boxH;
+              drawMapX = mapX + (mapW - drawMapW) / 2;
+              drawMapY = actualMapY + (actualMapH - drawMapH) / 2;
+              renderCustomPad = 1.0;
+              hikeForRender = Object.assign({}, hike, { bounds: tight.bounds });
+            }
+          }
+
+          const framingBadge = trackFraming === 'corridor'
+            ? ` • CORRIDOR ±${corridorRadiusM} m`
+            : (trackFraming === 'tight' ? ' • CADRAGE SERRÉ' : '');
+          const scaleInfoStr = tightScaleInfo ? ` • 1:${this._fmtScaleInt(tightScaleInfo.finalScale)}` : '';
 
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(isA3 ? 10 : 8.5);
           doc.setTextColor(15, 23, 42);
-          doc.text(`1. CARTE DE L'ITINÉRAIRE (${layerLabel})`, mapX, mapY + 3.5);
-
-          const actualMapY = mapY + 5;
-          const actualMapH = mapH - 6;
+          doc.text(`1. CARTE DE L'ITINÉRAIRE (${layerLabel}${framingBadge}${scaleInfoStr})`, mapX, mapY + 2.8);
 
           try {
-            const pxW = Math.round(mapW * 8.5);
-            const pxH = Math.round(actualMapH * 8.5);
-            const renderStaticOpts = Object.assign({}, options, { showUtmGrid: false });
-            const mapResult = await this.renderStaticMap(hike, pxW, pxH, mapLayer, null, options.trackColor, renderStaticOpts);
+            const pxW = Math.round(drawMapW * 8.5);
+            const pxH = Math.round(drawMapH * 8.5);
+            const renderStaticOpts = Object.assign({}, options, { showUtmGrid: false, fitExactBounds: !!tightScaleInfo, paperWidthMm: drawMapW });
+            const mapResult = await this.renderStaticMap(hikeForRender, pxW, pxH, mapLayer, renderCustomPad, options.trackColor, renderStaticOpts);
             const mapImgData = mapResult && mapResult.imgData ? mapResult.imgData : mapResult;
             if (mapImgData) {
-              doc.addImage(mapImgData, 'JPEG', mapX, actualMapY, mapW, actualMapH, undefined, 'SLOW');
+              doc.addImage(mapImgData, 'JPEG', drawMapX, drawMapY, drawMapW, drawMapH, undefined, 'SLOW');
               doc.setDrawColor(15, 23, 42);
               doc.setLineWidth(0.5);
-              doc.rect(mapX, actualMapY, mapW, actualMapH);
+              doc.rect(drawMapX, drawMapY, drawMapW, drawMapH);
 
               // Carroyage vectoriel UTM et valeurs en périphérie de carte (TOP 25)
               if (options.showUtmGrid !== false) {
-                const boundsForUtm = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hike.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length-1].lat, hike.points[hike.points.length-1].lon]]);
-                this.drawUtmGridVector(doc, boundsForUtm, mapX, actualMapY, mapW, actualMapH, { isA3 });
+                const boundsForUtm = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hikeForRender.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length - 1].lat, hike.points[hike.points.length - 1].lon]]);
+                this.drawUtmGridVector(doc, boundsForUtm, drawMapX, drawMapY, drawMapW, drawMapH, { isA3 });
               }
             }
           } catch (err) {
@@ -1569,32 +1838,60 @@ static async exportFichePDF(hike, options = {}) {
 
       // 5. Option 1: Map Snapshot with Route (IGN / OpenTopoMap / OSM)
       if (includeMap) {
+        const hasCustomNotes = includeNotes && !!(hike.notes && hike.notes.trim().length > 0);
+        const headGap = options.showUtmGrid !== false ? 6.5 : 4;
+        const maxMapH = (isMinimalFraming && !includeProfile && !hasCustomNotes)
+          ? Math.max(isA3 ? 125 : 74, pageHeight - margin - 14 - (currentY + headGap))
+          : (isA3 ? 125 : 74);
+
+        let drawMapX = margin;
+        let drawMapW = contentWidth;
+        let drawMapH = maxMapH;
+        let renderCustomPad = null;
+        let tightScaleInfo = null;
+        let hikeForRender = hike;
+
+        if (isMinimalFraming) {
+          const tight = this._computeTightTrackBox(hike, contentWidth, maxMapH, trackFraming, corridorRadiusM, { minW: 55, minH: 55 });
+          if (tight) {
+            tightScaleInfo = tight;
+            drawMapW = tight.boxW;
+            drawMapH = tight.boxH;
+            drawMapX = margin + (contentWidth - drawMapW) / 2;
+            renderCustomPad = 1.0;
+            hikeForRender = Object.assign({}, hike, { bounds: tight.bounds });
+          }
+        }
+
+        const framingBadge = trackFraming === 'corridor'
+          ? ` • CORRIDOR ±${corridorRadiusM} m`
+          : (trackFraming === 'tight' ? ' • CADRAGE SERRÉ' : '');
+        const scaleInfoStr = tightScaleInfo ? ` • 1:${this._fmtScaleInt(tightScaleInfo.finalScale)}` : '';
+
         doc.setFont('helvetica', 'bold');
         doc.setFontSize(isA3 ? 11 : 9.5);
         doc.setTextColor(15, 23, 42);
-        doc.text(`1. CARTE DE L'ITINÉRAIRE (${layerLabel})`, margin, currentY);
-        currentY += 4;
-
-        const mapH = isA3 ? 125 : 76; // mm
+        doc.text(`1. CARTE DE L'ITINÉRAIRE (${layerLabel}${framingBadge}${scaleInfoStr})`, margin, currentY);
+        currentY += headGap;
 
         try {
-          const pxW = Math.round(contentWidth * 8.5);
-          const pxH = Math.round(mapH * 8.5);
-          const renderStaticOpts = Object.assign({}, options, { showUtmGrid: false });
-          const mapResult = await this.renderStaticMap(hike, pxW, pxH, mapLayer, null, options.trackColor, renderStaticOpts);
+          const pxW = Math.round(drawMapW * 8.5);
+          const pxH = Math.round(drawMapH * 8.5);
+          const renderStaticOpts = Object.assign({}, options, { showUtmGrid: false, fitExactBounds: !!tightScaleInfo, paperWidthMm: drawMapW });
+          const mapResult = await this.renderStaticMap(hikeForRender, pxW, pxH, mapLayer, renderCustomPad, options.trackColor, renderStaticOpts);
           const mapImgData = mapResult && mapResult.imgData ? mapResult.imgData : mapResult;
           if (mapImgData) {
-            doc.addImage(mapImgData, 'JPEG', margin, currentY, contentWidth, mapH, undefined, 'SLOW');
+            doc.addImage(mapImgData, 'JPEG', drawMapX, currentY, drawMapW, drawMapH, undefined, 'SLOW');
             doc.setDrawColor(15, 23, 42);
             doc.setLineWidth(0.5);
-            doc.rect(margin, currentY, contentWidth, mapH);
+            doc.rect(drawMapX, currentY, drawMapW, drawMapH);
 
             // Carroyage vectoriel UTM et valeurs en périphérie de carte (TOP 25)
             if (options.showUtmGrid !== false) {
-              const boundsForUtm = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hike.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length-1].lat, hike.points[hike.points.length-1].lon]]);
-              this.drawUtmGridVector(doc, boundsForUtm, margin, currentY, contentWidth, mapH, { isA3 });
+              const boundsForUtm = (mapResult && mapResult.renderedBounds) ? mapResult.renderedBounds : (hikeForRender.bounds || [[hike.points[0].lat, hike.points[0].lon], [hike.points[hike.points.length - 1].lat, hike.points[hike.points.length - 1].lon]]);
+              this.drawUtmGridVector(doc, boundsForUtm, drawMapX, currentY, drawMapW, drawMapH, { isA3 });
             }
-            currentY += mapH + (isA3 ? 6 : 5);
+            currentY += drawMapH + (isA3 ? 6 : 5);
           }
         } catch (err) {
           console.warn("Erreur image carte :", err);
@@ -1717,8 +2014,13 @@ static async exportFichePDF(hike, options = {}) {
     let minLon = bounds[0][1];
     let maxLat = bounds[1][0];
     let maxLon = bounds[1][1];
-    const origCenterLat = (minLat + maxLat) / 2;
-    const origCenterLon = (minLon + maxLon) / 2;
+    let origCenterLat = (minLat + maxLat) / 2;
+    let origCenterLon = (minLon + maxLon) / 2;
+    const pseudoHike = this._buildAreaPseudoHike(bounds, options);
+    const hasTrackPts = this._extractTrackPoints(pseudoHike).length > 0;
+    const trackFraming = options.trackFraming || 'standard';
+    const corridorRadiusM = parseInt(options.corridorRadiusM, 10) || 350;
+    const isMinimalFraming = hasTrackPts && (trackFraming === 'tight' || trackFraming === 'corridor');
 
     const layerLabels = {
       'igntop25': "CARTE IGN TOP 25 OFFICIELLE (FLUX SCAN 25)",
@@ -1778,7 +2080,7 @@ static async exportFichePDF(hike, options = {}) {
     doc.setFontSize(isA3 ? 7.5 : 6.5);
     doc.setTextColor(100, 116, 139);
 
-    currentY = subY + 3.5;
+    currentY = subY + (showUtm ? 6.5 : 3.5);
 
     // 3. Cadre de la carte : dimensions physiques précises sur le papier
     let mapX = marginX;
@@ -1790,124 +2092,97 @@ static async exportFichePDF(hike, options = {}) {
     // 4. Calcul de l'Échelle Vraie Physique et Cadrage Exact
     let finalScale = userScaleDenom;
     let actualBounds;
+    const maxMapW = contentWidth;
+    const maxMapH = pageHeight - marginBottom - footerH - mapY;
 
-    if (scaleMode === 'custom' && userScaleDenom > 0) {
-      finalScale = userScaleDenom;
-      // Dimensions terrain imposées par l'échelle fixe demandée
-      const groundW_m = (mapW / 1000) * finalScale;
-      const groundH_m = (mapH / 1000) * finalScale;
-
-      const metersPerLat = 111139;
-      const metersPerLon = 111139 * Math.cos((origCenterLat * Math.PI) / 180);
-
-      const deltaLat = groundH_m / metersPerLat;
-      const deltaLon = groundW_m / metersPerLon;
-
-      minLat = origCenterLat - deltaLat / 2;
-      maxLat = origCenterLat + deltaLat / 2;
-      minLon = origCenterLon - deltaLon / 2;
-      maxLon = origCenterLon + deltaLon / 2;
-      actualBounds = [[minLat, minLon], [maxLat, maxLon]];
-    } else {
-      // Mode Cadrage Exact (Par défaut) : respect rigoureux de la sélection utilisateur
-      // Harmonisation précise du ratio largeur/hauteur pour remplir 100% du cadre papier sans déformation
-      const aspectPaper = mapW / mapH;
-      const metersPerLat = 111139;
-      const metersPerLon = 111139 * Math.cos((origCenterLat * Math.PI) / 180);
-
-      const origMetersY = Math.abs(maxLat - minLat) * metersPerLat;
-      const origMetersX = Math.abs(maxLon - minLon) * metersPerLon;
-      const aspectSel = origMetersX / Math.max(1, origMetersY);
-
-      // 100% CONFORME A LA SELECTION UTILISATEUR :
-      // On ne modifie PAS les coordonnées géographiques (zéro bande de carte ajoutée autour).
-      // On adapte le cadre physique du PDF (mapW et mapH) aux proportions exactes de la sélection !
-      const maxMapW = contentWidth;
-      const maxMapH = pageHeight - marginBottom - footerH - mapY;
-      const aspectMax = maxMapW / maxMapH;
-
-      if (aspectSel >= aspectMax) {
-        // La sélection est plus large : elle occupe toute la largeur disponible
-        mapW = maxMapW;
-        mapH = Math.round((mapW / aspectSel) * 10) / 10;
-        mapX = marginX;
-      } else {
-        // La sélection est plus haute : elle occupe toute la hauteur disponible
-        mapH = maxMapH;
-        mapW = Math.round((mapH * aspectSel) * 10) / 10;
+    if (isMinimalFraming) {
+      const tight = this._computeTightTrackBox(
+        pseudoHike, maxMapW, maxMapH, trackFraming, corridorRadiusM,
+        {
+          minW: 55,
+          minH: 55,
+          fixedScale: (scaleMode === 'custom' && userScaleDenom > 0) ? userScaleDenom : 0
+        }
+      );
+      if (tight) {
+        mapW = tight.boxW;
+        mapH = tight.boxH;
         mapX = marginX + (maxMapW - mapW) / 2;
+        actualBounds = tight.bounds;
+        finalScale = tight.finalScale;
+        minLat = actualBounds[0][0];
+        minLon = actualBounds[0][1];
+        maxLat = actualBounds[1][0];
+        maxLon = actualBounds[1][1];
+        origCenterLat = tight.centerLat;
+        origCenterLon = tight.centerLon;
       }
-
-      actualBounds = [[minLat, minLon], [maxLat, maxLon]];
-      const totalMetersY = origMetersY;
-      finalScale = Math.round((totalMetersY / (mapH / 1000)) / 100) * 100;
     }
+
+    if (!actualBounds) {
+      if (scaleMode === 'custom' && userScaleDenom > 0) {
+        finalScale = userScaleDenom;
+        const groundW_m = (mapW / 1000) * finalScale;
+        const groundH_m = (mapH / 1000) * finalScale;
+
+        const metersPerLat = 111139;
+        const metersPerLon = 111139 * Math.cos((origCenterLat * Math.PI) / 180);
+
+        const deltaLat = groundH_m / metersPerLat;
+        const deltaLon = groundW_m / metersPerLon;
+
+        minLat = origCenterLat - deltaLat / 2;
+        maxLat = origCenterLat + deltaLat / 2;
+        minLon = origCenterLon - deltaLon / 2;
+        maxLon = origCenterLon + deltaLon / 2;
+        actualBounds = [[minLat, minLon], [maxLat, maxLon]];
+      } else {
+        const metersPerLat = 111139;
+        const metersPerLon = 111139 * Math.cos((origCenterLat * Math.PI) / 180);
+
+        const origMetersY = Math.abs(maxLat - minLat) * metersPerLat;
+        const origMetersX = Math.abs(maxLon - minLon) * metersPerLon;
+        const aspectSel = origMetersX / Math.max(1, origMetersY);
+        const aspectMax = maxMapW / maxMapH;
+
+        if (aspectSel >= aspectMax) {
+          mapW = maxMapW;
+          mapH = Math.round((mapW / aspectSel) * 10) / 10;
+          mapX = marginX;
+        } else {
+          mapH = maxMapH;
+          mapW = Math.round((mapH * aspectSel) * 10) / 10;
+          mapX = marginX + (maxMapW - mapW) / 2;
+        }
+
+        actualBounds = [[minLat, minLon], [maxLat, maxLon]];
+        const totalMetersY = origMetersY;
+        finalScale = Math.round((totalMetersY / (mapH / 1000)) / 100) * 100;
+      }
+    }
+
+    pseudoHike.bounds = actualBounds;
 
     const dKmWidth = (Math.abs(maxLon - minLon) * 111.139 * Math.cos((origCenterLat * Math.PI) / 180));
     const dKmHeight = (Math.abs(maxLat - minLat) * 111.139);
     const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const areaSubtitle = 'Zone cadrée : ' + dKmWidth.toFixed(1) + ' km × ' + dKmHeight.toFixed(1) + ' km • Centre : Lat ' + origCenterLat.toFixed(4) + '°, Lon ' + origCenterLon.toFixed(4) + '° • Échelle ~ 1 : ' + this._fmtScaleInt(finalScale) + ' • ' + layerLabel + ' • Édité le ' + today;
-    doc.text(areaSubtitle, marginX, subY);
+    const areaFramingNote = isMinimalFraming
+      ? (trackFraming === 'corridor' ? ` • Mode Corridor ±${corridorRadiusM} m` : ' • Cadrage serré')
+      : '';
+    const areaSubtitle = 'Zone cadrée : ' + dKmWidth.toFixed(1) + ' km × ' + dKmHeight.toFixed(1) + ' km • Centre : Lat ' + origCenterLat.toFixed(4) + '°, Lon ' + origCenterLon.toFixed(4) + '° • Échelle ~ 1 : ' + this._fmtScaleInt(finalScale) + areaFramingNote + ' • ' + layerLabel + ' • Édité le ' + today;
+    doc.text(doc.splitTextToSize(areaSubtitle, contentWidth)[0], marginX, subY);
 
     // Détection de la (ou des) feuille(s) IGN TOP 25
     let ignSheetInfo = null;
-    if (mapLayer === 'igntop25') {
+    if (mapLayer === 'igntop25' || mapLayer === 'ign') {
       ignSheetInfo = this.getIgnSheetInfoForBounds(actualBounds);
     }
 
-    // Tracé GPX optionnel (Support mono-trace ou multi-traces affichées 1 à 3)
-    const pseudoHike = {
-      bounds: actualBounds,
-      points: [],
-      tracks: []
-    };
-
-    if (options.tracks && options.tracks.length > 0) {
-      pseudoHike.tracks = options.tracks;
-      if (options.tracks[0].points && options.tracks[0].points.length > 0) {
-        pseudoHike.points = options.tracks[0].points;
-        pseudoHike.startPoint = options.tracks[0].startPoint || { lat: options.tracks[0].points[0].lat, lon: options.tracks[0].points[0].lon };
-        pseudoHike.endPoint = options.tracks[0].endPoint || { lat: options.tracks[0].points[options.tracks[0].points.length - 1].lat, lon: options.tracks[0].points[options.tracks[0].points.length - 1].lon };
-        pseudoHike.isLoop = !!options.tracks[0].isLoop;
-      }
-    } else {
-      const srcHike = options.hike || null;
-      if (srcHike) {
-        if (srcHike.tracks && srcHike.tracks.length > 0) {
-          pseudoHike.tracks = srcHike.tracks;
-        }
-        let pts = srcHike.points;
-        if ((!pts || pts.length === 0) && srcHike.rawGpx && typeof GPXParser !== 'undefined') {
-          try {
-            const parsed = GPXParser.parse(srcHike.rawGpx, srcHike.filename || 'trace.gpx');
-            pts = parsed.points || [];
-          } catch (e) { pts = []; }
-        }
-        if (pts && pts.length > 0) {
-          pseudoHike.points = pts;
-          pseudoHike.startPoint = srcHike.startPoint || { lat: pts[0].lat, lon: pts[0].lon };
-          pseudoHike.endPoint = srcHike.endPoint || { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon };
-          pseudoHike.isLoop = !!srcHike.isLoop;
-          if (!pseudoHike.tracks || pseudoHike.tracks.length === 0) {
-            pseudoHike.tracks = [{
-              name: srcHike.name || 'Tracé GPX',
-              points: pts,
-              color: options.trackColor || '#1d4ed8',
-              distance: srcHike.distance || (srcHike.distanceKm ? srcHike.distanceKm : null),
-              startPoint: pseudoHike.startPoint,
-              endPoint: pseudoHike.endPoint,
-              isLoop: pseudoHike.isLoop
-            }];
-          }
-        }
-      }
-    }
-
-        // 5. Génération du fond de carte haute résolution
+    // 5. Génération du fond de carte haute résolution
     try {
       const pxW = Math.round(mapW * 8.5);
       const pxH = Math.round(mapH * 8.5);
-      const renderOpts = Object.assign({}, options, { showUtmGrid: false, fitExactBounds: true, bearings: options.bearings || ((typeof window !== 'undefined' && window.MapManagerInstance) ? window.MapManagerInstance.bearingMeasurements : []) });
+      const renderOpts = Object.assign({}, options, { showUtmGrid: false, fitExactBounds: true, paperWidthMm: mapW, canvasBottomOffsetPx: showCoords ? 52 : 0, hideCanvasAttribution: true, bearings: options.bearings || ((typeof window !== 'undefined' && window.MapManagerInstance) ? window.MapManagerInstance.bearingMeasurements : []) });
       const mapResult = await this.renderStaticMap(pseudoHike, pxW, pxH, mapLayer, 1.0, options.trackColor, renderOpts);
       const mapImgData = mapResult && mapResult.imgData ? mapResult.imgData : mapResult;
 
@@ -1925,16 +2200,7 @@ static async exportFichePDF(hike, options = {}) {
 
     // 6.C MENTION VERTICALE DE LA FEUILLE IGN TOP 25 SUR LE CÔTÉ DROIT DE LA CARTE IMPRIMÉE
     if (ignSheetInfo && ignSheetInfo.verticalText) {
-      doc.setFont('helvetica', 'bold');
-      doc.setFontSize(isA3 ? 7.2 : 5.8);
-      doc.setTextColor(30, 41, 59); // Slate 800 - Typographie officielle de marge cartographique
-      
-      // Positionnée dans la marge droite (à 7.5 mm du bord physique de la feuille)
-      // En rotation 270°, pour centrer verticalement sans que align:'center' ne décale le X horizontalement dans la carte :
-      const vTextWidth = doc.getTextWidth(ignSheetInfo.verticalText);
-      const x_ign = pageWidth - (isA3 ? 7.5 : 6.2);
-      const y_start = (mapY + (mapH / 2)) + (vTextWidth / 2);
-      doc.text(ignSheetInfo.verticalText, x_ign, y_start, { angle: 270 });
+      this._drawVerticalIgnText(doc, ignSheetInfo, pageWidth - (isA3 ? 7.5 : 6.2), mapY + 3, mapY + mapH - 3, isA3 ? 7.2 : 5.8, [30, 41, 59]);
     }
 
     // 7. Cadre principal de la carte
@@ -1978,9 +2244,11 @@ static async exportFichePDF(hike, options = {}) {
 
     // 9. CARTOUCHE BAS : ÉCHELLE VRAIE AVEC LE CENTIMÈTRE, RÈGLE GRADUÉE ET MENTION UTM
     const calibY = mapY + mapH + 6.5;
+    const footerLeft = mapW < 185 ? marginX : mapX;
+    const footerRight = mapW < 185 ? (pageWidth - marginX) : (mapX + mapW);
 
     // 9.A Segment d'étalonnage physique : EXACTEMENT 1 CM SUR LE PAPIER (10 mm)
-    const calibX = mapX;
+    const calibX = footerLeft;
     doc.setDrawColor(15, 23, 42);
     doc.setLineWidth(0.7);
     doc.line(calibX, calibY, calibX + 10, calibY); // 10 mm = 1.0 cm strict
@@ -2033,7 +2301,7 @@ static async exportFichePDF(hike, options = {}) {
 
     // Espace horizontal maximal disponible avant le bloc UTM de droite
     const utmBlockW = (showUtm && typeof MapManager !== 'undefined') ? (isA3 ? 72 : 58) : 0;
-    const maxInfoW = (mapX + mapW - utmBlockW - 5) - infoX;
+    const maxInfoW = (footerRight - utmBlockW - 5) - infoX;
 
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(isA3 ? 8.5 : 7.2);
@@ -2051,14 +2319,16 @@ static async exportFichePDF(hike, options = {}) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(isA3 ? 6 : 5);
       doc.setTextColor(30, 41, 59);
-      const ignRefText = 'Réf. commerciale : TOP 25 n° ' + ignSheetInfo.primary.label + ' (Éd. ' + ignSheetInfo.primary.annee + ')';
-      const truncatedRef = doc.getTextWidth(ignRefText) > maxInfoW ? (ignRefText.substring(0, 45) + '...') : ignRefText;
-      doc.text(truncatedRef, infoX, calibY + 5.0);
+      let ignRefText = 'Réf. commerciale : TOP 25 n° ' + ignSheetInfo.primary.label + ' (Éd. ' + ignSheetInfo.primary.annee + ')';
+      while (doc.getTextWidth(ignRefText) > Math.max(30, maxInfoW) && ignRefText.length > 10) {
+        ignRefText = ignRefText.slice(0, -4).trimEnd() + '...';
+      }
+      doc.text(ignRefText, infoX, calibY + 5.0);
     } else if (mapLayer === 'satellite') {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(isA3 ? 6 : 5);
       doc.setTextColor(14, 116, 144);
-      const satText = '🛰️ ' + (window.MapManagerInstance && window.MapManagerInstance.currentSatelliteDateStr ? window.MapManagerInstance.currentSatelliteDateStr : 'Imagerie Satellite Haute Définition');
+      const satText = 'Satellite HD : ' + (window.MapManagerInstance && window.MapManagerInstance.currentSatelliteDateStr ? window.MapManagerInstance.currentSatelliteDateStr : 'Imagerie Haute Définition');
       doc.text(satText, infoX, calibY + 5.0);
     }
 
@@ -2069,11 +2339,11 @@ static async exportFichePDF(hike, options = {}) {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(isA3 ? 7 : 6);
       doc.setTextColor(2, 132, 199);
-      doc.text('🌐 Carroyage UTM WGS84 • Fuseau ' + utmZoneStr + ' (1 km × 1 km)', mapX + mapW, calibY - 0.5, { align: 'right' });
+      doc.text('Carroyage UTM WGS84 • Fuseau ' + utmZoneStr + ' (1 km × 1 km)', footerRight, calibY - 0.5, { align: 'right' });
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(isA3 ? 6 : 5);
       doc.setTextColor(100, 116, 139);
-      doc.text('Valeurs kilométriques indiquées sur les bords latéraux', mapX + mapW, calibY + 3.0, { align: 'right' });
+      doc.text('Valeurs kilométriques indiquées sur les bords latéraux', footerRight, calibY + 3.0, { align: 'right' });
     }
 
     // 10. Téléchargement immédiat
@@ -2149,15 +2419,17 @@ static async exportFichePDF(hike, options = {}) {
 
     if (isExactFit) {
       // Calcul du zoom optimal pour remplir 100% de la zone avec une résolution HD
+      let foundZ = 17;
       for (let testZ = 8; testZ <= 18; testZ++) {
         const dx = Math.abs(lon2tile(maxLon, testZ) - lon2tile(minLon, testZ));
-        if (dx * 256 >= imgWidth * 0.95) {
-          zoom = testZ;
+        const dy = Math.abs(lat2tile(maxLat, testZ) - lat2tile(minLat, testZ));
+        if (dx * 256 >= imgWidth * 0.92 || dy * 256 >= imgHeight * 0.92) {
+          foundZ = testZ;
           break;
         }
       }
-      zoom = Math.max(8, Math.min(18, zoom));
-      if (mapLayer === 'igntop25' && zoom > 16) zoom = 16;
+      zoom = Math.max(8, Math.min(18, foundZ));
+      if ((mapLayer === 'igntop25' || mapLayer === 'ign') && zoom > 16) zoom = 16;
 
       minTileX = lon2tile(minLon, zoom);
       maxTileX = lon2tile(maxLon, zoom);
@@ -2194,7 +2466,7 @@ static async exportFichePDF(hike, options = {}) {
         }
       }
       zoom = Math.max(7, Math.min(17, zoom));
-      if (mapLayer === 'igntop25' && zoom > 16) zoom = 16;
+      if ((mapLayer === 'igntop25' || mapLayer === 'ign') && zoom > 16) zoom = 16;
 
       centerTileX = (lon2tile(minLon, zoom) + lon2tile(maxLon, zoom)) / 2;
       centerTileY = (lat2tile(minLat, zoom) + lat2tile(maxLat, zoom)) / 2;
@@ -2377,19 +2649,21 @@ static async exportFichePDF(hike, options = {}) {
     // le fournisseur principal (ex: IGN) est réessayé plusieurs fois avant de basculer
     // sur un fournisseur de secours, pour garder un style cartographique homogène.
     const loadTile = async (tileX, tileY) => {
-      const px = centerPixelX + (tileX - centerTileX) * 256;
-      const py = centerPixelY + (tileY - centerTileY) * 256;
+      const px = isExactFit ? ((tileX - minTileX) * 256 * scaleX) : (centerPixelX + (tileX - centerTileX) * 256);
+      const py = isExactFit ? ((tileY - minTileY) * 256 * scaleY) : (centerPixelY + (tileY - centerTileY) * 256);
+      const drawW = isExactFit ? (256 * scaleX + 0.6) : 256;
+      const drawH = isExactFit ? (256 * scaleY + 0.6) : 256;
 
       const draw = (img, isBaseForGr = false) => {
         try {
           ctx.save();
           if (isBaseForGr) {
             ctx.fillStyle = '#ffffff';
-            ctx.fillRect(px, py, 256, 256);
+            ctx.fillRect(px, py, drawW, drawH);
             ctx.filter = 'grayscale(82%) brightness(108%) contrast(85%)';
             ctx.globalAlpha = 0.58;
           }
-          ctx.drawImage(img, px, py, 256, 256);
+          ctx.drawImage(img, px, py, drawW, drawH);
           ctx.restore();
         } catch (e) {}
       };
@@ -2658,6 +2932,75 @@ static async exportFichePDF(hike, options = {}) {
         }] : []);
 
     if (tracksToDraw.length > 0) {
+      // Mode Corridor : masque la carte en blanc pur au-delà du rayon demandé autour du sentier
+      if (options && options.trackFraming === 'corridor') {
+        const corrRadM = Math.max(50, Math.min(2000, Number(options.corridorRadiusM) || 350));
+        const mPerPx = (40075016.686 * Math.cos((centerLat * Math.PI) / 180)) / (256 * Math.pow(2, zoom) * (isExactFit ? scaleX : 1.0));
+        const radiusPx = Math.max(18, Math.round(corrRadM / Math.max(0.1, mPerPx)));
+        const borderExpand = Math.max(3, Math.round(imgWidth / 450));
+
+        const maskCanvas = document.createElement('canvas');
+        maskCanvas.width = imgWidth;
+        maskCanvas.height = imgHeight;
+        const mCtx = maskCanvas.getContext('2d');
+
+        const borderCanvas = document.createElement('canvas');
+        borderCanvas.width = imgWidth;
+        borderCanvas.height = imgHeight;
+        const bCtx = borderCanvas.getContext('2d');
+
+        mCtx.lineCap = 'round';
+        mCtx.lineJoin = 'round';
+        mCtx.strokeStyle = '#000000';
+        mCtx.fillStyle = '#000000';
+        mCtx.lineWidth = radiusPx * 2;
+
+        bCtx.lineCap = 'round';
+        bCtx.lineJoin = 'round';
+        bCtx.strokeStyle = 'rgba(100, 116, 139, 0.55)';
+        bCtx.fillStyle = 'rgba(100, 116, 139, 0.55)';
+        bCtx.lineWidth = (radiusPx * 2) + borderExpand;
+
+        tracksToDraw.forEach(trk => {
+          const pts = trk && trk.points;
+          if (!pts || pts.length === 0) return;
+          const pix = pts.map(p => latLonToPixel(p.lat, p.lon));
+          if (pix.length === 1) {
+            mCtx.beginPath();
+            mCtx.arc(pix[0].x, pix[0].y, radiusPx, 0, Math.PI * 2);
+            mCtx.fill();
+            bCtx.beginPath();
+            bCtx.arc(pix[0].x, pix[0].y, radiusPx + borderExpand / 2, 0, Math.PI * 2);
+            bCtx.fill();
+          } else {
+            mCtx.beginPath();
+            mCtx.moveTo(pix[0].x, pix[0].y);
+            bCtx.beginPath();
+            bCtx.moveTo(pix[0].x, pix[0].y);
+            for (let i = 1; i < pix.length; i++) {
+              mCtx.lineTo(pix[i].x, pix[i].y);
+              bCtx.lineTo(pix[i].x, pix[i].y);
+            }
+            mCtx.stroke();
+            bCtx.stroke();
+          }
+        });
+
+        ctx.save();
+        ctx.globalCompositeOperation = 'destination-in';
+        ctx.drawImage(maskCanvas, 0, 0);
+        ctx.globalCompositeOperation = 'destination-over';
+        ctx.drawImage(borderCanvas, 0, 0);
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, imgWidth, imgHeight);
+        ctx.restore();
+
+        maskCanvas.width = 0;
+        maskCanvas.height = 0;
+        borderCanvas.width = 0;
+        borderCanvas.height = 0;
+      }
+
       const isMultiTrack = tracksToDraw.length > 1;
       // Échelle proportionnelle maîtrisée (ne devient plus gigantesque en HD / A3)
       const trkScale = Math.max(0.85, Math.min(2.2, imgWidth / 1200));
@@ -2950,26 +3293,34 @@ static async exportFichePDF(hike, options = {}) {
 
     // 6. Mention de copyright & Échelle cartographique en bas à droite
     if (!(options && options.hideCanvasAttribution)) {
-      const metersPerPixel = (40075016.686 * Math.cos((centerLat * Math.PI) / 180)) / (256 * Math.pow(2, zoom));
-      const numericScale = Math.round(metersPerPixel * 3779.5275);
+      const metersPerPixel = (40075016.686 * Math.cos((centerLat * Math.PI) / 180)) / (256 * Math.pow(2, zoom) * (isExactFit ? scaleX : 1.0));
+      const pxPerMeter = (options && Number(options.paperWidthMm) > 0)
+        ? ((imgWidth / Number(options.paperWidthMm)) * 1000)
+        : 3779.5275;
+      const numericScale = Math.max(500, Math.round((metersPerPixel * pxPerMeter) / 100) * 100);
       let scaleBadgeText = `Échelle ~ 1 : ${this._fmtScaleInt(numericScale)}`;
       if (numericScale >= 21000 && numericScale <= 29000) {
         scaleBadgeText = `Échelle 1 : 25 000 (TOP 25)`;
       }
       const fullAttribution = `${scaleBadgeText} • ${attributionText}`;
 
-      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
       ctx.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
       const textWidth = ctx.measureText(fullAttribution).width;
-      if (ctx.roundRect) {
-        ctx.roundRect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16, 3);
-      } else {
-        ctx.rect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16);
-      }
-      ctx.fill();
+      const leftLegendRight = tracksToDraw.length > 0
+        ? (tracksToDraw.length === 1 ? 278 : Math.min(imgWidth - 20, tracksToDraw.length * 190 + 38))
+        : 0;
+      if ((imgWidth - textWidth - 22) > (leftLegendRight + 12)) {
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+        if (ctx.roundRect) {
+          ctx.roundRect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16, 3);
+        } else {
+          ctx.rect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16);
+        }
+        ctx.fill();
 
-      ctx.fillStyle = '#f8fafc';
-      ctx.fillText(fullAttribution, imgWidth - textWidth - 14, imgHeight - 10);
+        ctx.fillStyle = '#f8fafc';
+        ctx.fillText(fullAttribution, imgWidth - textWidth - 14, imgHeight - 10);
+      }
     }
 
     
@@ -3118,7 +3469,7 @@ static async exportFichePDF(hike, options = {}) {
    * Find the best corners on the map that have zero collision with the GPS track
    * Returns a list of corners sorted from best (furthest from track, zero collision) to worst
    */
-  static findBestCorners(hike, mapW, mapH, cardW, cardH, imgWidth, imgHeight, zoom, centerTileX, centerTileY) {
+  static findBestCorners(hike, mapW, mapH, cardW, cardH, imgWidth, imgHeight, zoom, centerTileX, centerTileY, renderedBounds = null) {
     const lon2tile = (lon, z) => ((lon + 180) / 360) * Math.pow(2, z);
     const lat2tile = (lat, z) =>
       ((1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2) *
@@ -3127,14 +3478,28 @@ static async exportFichePDF(hike, options = {}) {
     const centerPixelX = imgWidth / 2;
     const centerPixelY = imgHeight / 2;
 
-    const latLonToPix = (lat, lon) => {
-      const tx = lon2tile(lon, zoom);
-      const ty = lat2tile(lat, zoom);
-      return {
-        x: centerPixelX + (tx - centerTileX) * 256,
-        y: centerPixelY + (ty - centerTileY) * 256
+    let latLonToPix;
+    if (renderedBounds && renderedBounds[0] && renderedBounds[1]) {
+      const bMinLat = renderedBounds[0][0], bMinLon = renderedBounds[0][1];
+      const bMaxLat = renderedBounds[1][0], bMaxLon = renderedBounds[1][1];
+      const bMinTx = lon2tile(bMinLon, zoom), bMaxTx = lon2tile(bMaxLon, zoom);
+      const bMinTy = lat2tile(bMaxLat, zoom), bMaxTy = lat2tile(bMinLat, zoom);
+      const spanX = Math.max(1e-9, bMaxTx - bMinTx);
+      const spanY = Math.max(1e-9, bMaxTy - bMinTy);
+      latLonToPix = (lat, lon) => ({
+        x: ((lon2tile(lon, zoom) - bMinTx) / spanX) * imgWidth,
+        y: ((lat2tile(lat, zoom) - bMinTy) / spanY) * imgHeight
+      });
+    } else {
+      latLonToPix = (lat, lon) => {
+        const tx = lon2tile(lon, zoom);
+        const ty = lat2tile(lat, zoom);
+        return {
+          x: centerPixelX + (tx - centerTileX) * 256,
+          y: centerPixelY + (ty - centerTileY) * 256
+        };
       };
-    };
+    }
 
     // Candidate corners (relative mm coordinates within the map area)
     const corners = [

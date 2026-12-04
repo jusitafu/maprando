@@ -3684,6 +3684,63 @@ class AppController {
     syncUi();
   }
 
+  bindTrackFramingControls(prefix, { gpxSelectId = null, onChange = null } = {}) {
+    const framingEl = document.getElementById(`${prefix}-framing`);
+    const corridorWrap = document.getElementById(`${prefix}-corridor-wrap`);
+    const radiusEl = document.getElementById(`${prefix}-corridor-radius`);
+    const hintEl = document.getElementById(`${prefix}-framing-hint`);
+    const gpxEl = gpxSelectId ? document.getElementById(gpxSelectId) : null;
+    if (!framingEl) return;
+
+    const sync = (notify = false) => {
+      const hasTrack = !gpxEl || !!(gpxEl.value && gpxEl.value !== '');
+      framingEl.disabled = !hasTrack;
+      if (radiusEl) radiusEl.disabled = !hasTrack;
+      framingEl.classList.toggle('opacity-50', !hasTrack);
+      framingEl.classList.toggle('cursor-not-allowed', !hasTrack);
+
+      const mode = hasTrack ? (framingEl.value || 'standard') : 'standard';
+      if (corridorWrap) {
+        corridorWrap.classList.toggle('hidden', mode !== 'corridor');
+      }
+
+      if (hintEl) {
+        if (!hasTrack) {
+          hintEl.textContent = "Sélectionnez un tracé GPX ci-dessus pour activer le cadrage serré ou le mode corridor.";
+        } else if (mode === 'tight') {
+          hintEl.textContent = "Zoome au maximum autour de la trace (~4 % de marge) et ajuste le cadre aux proportions exactes du tracé.";
+        } else if (mode === 'corridor') {
+          const rad = radiusEl ? radiusEl.value : '350';
+          hintEl.textContent = `N'imprime que la carte à moins de ${rad} m autour du sentier : le reste est laissé blanc (économie d'encre).`;
+        } else {
+          hintEl.textContent = gpxEl
+            ? "Utilise toute la zone sélectionnée ; passez en Serré ou Corridor pour imprimer au plus près de la trace."
+            : "Ajuste le zoom au plus près du tracé (~4 % de marge) ou masque le fond de carte hors du corridor.";
+        }
+      }
+
+      if (notify && typeof onChange === 'function') {
+        onChange();
+      }
+    };
+
+    framingEl.onchange = () => sync(true);
+    if (radiusEl) radiusEl.onchange = () => sync(true);
+    if (gpxEl) {
+      gpxEl._onFramingSync = () => sync(true);
+      if (!gpxEl._framingListenerBound) {
+        gpxEl._framingListenerBound = true;
+        gpxEl.addEventListener('change', () => {
+          if (typeof gpxEl._onFramingSync === 'function') {
+            gpxEl._onFramingSync();
+          }
+        });
+      }
+    }
+
+    sync(false);
+  }
+
   // =========================================================================
   // MAP AREA PRINT MODAL (2-CLICK RECTANGLE EXTRACTION)
   // =========================================================================
@@ -3847,10 +3904,19 @@ class AppController {
       if (scalePresetsBox) scalePresetsBox.style.display = (mode === 'custom') ? 'flex' : 'none';
 
       if (scalePreviewEl) {
+        const gpxSel = document.getElementById('map-area-gpx-select');
+        const framingEl = document.getElementById('map-area-framing');
+        const radEl = document.getElementById('map-area-corridor-radius');
+        const hasTrk = !!(gpxSel && gpxSel.value);
+        const fMode = (hasTrk && framingEl) ? framingEl.value : 'standard';
+        const radM = radEl ? (radEl.value || '350') : '350';
+        const framingSuffix = fMode === 'corridor'
+          ? ` <span class="font-bold text-blue-700">• Mode Corridor ±${radM} m (fond blanc hors sentier)</span>`
+          : (fMode === 'tight' ? ` <span class="font-bold text-blue-700">• Cadrage serré au plus près de la trace</span>` : '');
         if (mode === 'fit') {
-          scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
+          scalePreviewEl.innerHTML = ((fmt === 'a3_2xa4')
             ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong>, bords de raccord à ras bord (sans découpage, impression sans bordure).`
-            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
+            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`) + framingSuffix;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
           const mapBoxH_m = (mapBoxH_mm / 1000) * denom;
@@ -3858,7 +3924,7 @@ class AppController {
           const mapBoxH_km = mapBoxH_m / 1000;
           const denomFmt = denom.toLocaleString('fr-FR');
           const prefixFmt = fmt === 'a3_2xa4' ? fmtDisplay : fmt.toUpperCase();
-          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
+          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).` + framingSuffix;
         }
       }
     };
@@ -3867,6 +3933,7 @@ class AppController {
     if (orientEl) orientEl.onchange = updateScalePreview;
     if (scaleModeEl) scaleModeEl.onchange = updateScalePreview;
     if (scaleDenomEl) scaleDenomEl.oninput = updateScalePreview;
+    this.bindTrackFramingControls('map-area', { gpxSelectId: 'map-area-gpx-select', onChange: () => updateScalePreview() });
 
     const presetBtns = document.querySelectorAll('.btn-scale-preset');
     presetBtns.forEach(btn => {
@@ -3960,6 +4027,11 @@ class AppController {
       const scaleMode = scaleModeEl ? scaleModeEl.value : 'fit';
       const scaleDenomEl = document.getElementById('map-area-scale-denom');
       const scaleDenom = scaleDenomEl ? (parseInt(scaleDenomEl.value, 10) || 25000) : 25000;
+      const framingEl = document.getElementById('map-area-framing');
+      const corridorEl = document.getElementById('map-area-corridor-radius');
+      const hasActiveTrack = !!(hikeForTrack || (tracksForExport && tracksForExport.length > 0));
+      const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
+      const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
       await PDFExporter.exportMapAreaPDF(this.selectedAreaBounds, {
         title: title,
@@ -3973,6 +4045,8 @@ class AppController {
         trackColor: trackColor,
         trackWidthScale: trackWidthScale,
         trackOpacity: trackOpacity,
+        trackFraming: trackFraming,
+        corridorRadiusM: corridorRadiusM,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -6791,6 +6865,63 @@ class AppController {
     syncUi();
   }
 
+  bindTrackFramingControls(prefix, { gpxSelectId = null, onChange = null } = {}) {
+    const framingEl = document.getElementById(`${prefix}-framing`);
+    const corridorWrap = document.getElementById(`${prefix}-corridor-wrap`);
+    const radiusEl = document.getElementById(`${prefix}-corridor-radius`);
+    const hintEl = document.getElementById(`${prefix}-framing-hint`);
+    const gpxEl = gpxSelectId ? document.getElementById(gpxSelectId) : null;
+    if (!framingEl) return;
+
+    const sync = (notify = false) => {
+      const hasTrack = !gpxEl || !!(gpxEl.value && gpxEl.value !== '');
+      framingEl.disabled = !hasTrack;
+      if (radiusEl) radiusEl.disabled = !hasTrack;
+      framingEl.classList.toggle('opacity-50', !hasTrack);
+      framingEl.classList.toggle('cursor-not-allowed', !hasTrack);
+
+      const mode = hasTrack ? (framingEl.value || 'standard') : 'standard';
+      if (corridorWrap) {
+        corridorWrap.classList.toggle('hidden', mode !== 'corridor');
+      }
+
+      if (hintEl) {
+        if (!hasTrack) {
+          hintEl.textContent = "Sélectionnez un tracé GPX ci-dessus pour activer le cadrage serré ou le mode corridor.";
+        } else if (mode === 'tight') {
+          hintEl.textContent = "Zoome au maximum autour de la trace (~4 % de marge) et ajuste le cadre aux proportions exactes du tracé.";
+        } else if (mode === 'corridor') {
+          const rad = radiusEl ? radiusEl.value : '350';
+          hintEl.textContent = `N'imprime que la carte à moins de ${rad} m autour du sentier : le reste est laissé blanc (économie d'encre).`;
+        } else {
+          hintEl.textContent = gpxEl
+            ? "Utilise toute la zone sélectionnée ; passez en Serré ou Corridor pour imprimer au plus près de la trace."
+            : "Ajuste le zoom au plus près du tracé (~4 % de marge) ou masque le fond de carte hors du corridor.";
+        }
+      }
+
+      if (notify && typeof onChange === 'function') {
+        onChange();
+      }
+    };
+
+    framingEl.onchange = () => sync(true);
+    if (radiusEl) radiusEl.onchange = () => sync(true);
+    if (gpxEl) {
+      gpxEl._onFramingSync = () => sync(true);
+      if (!gpxEl._framingListenerBound) {
+        gpxEl._framingListenerBound = true;
+        gpxEl.addEventListener('change', () => {
+          if (typeof gpxEl._onFramingSync === 'function') {
+            gpxEl._onFramingSync();
+          }
+        });
+      }
+    }
+
+    sync(false);
+  }
+
   // =========================================================================
   // MAP AREA PRINT MODAL (2-CLICK RECTANGLE EXTRACTION)
   // =========================================================================
@@ -6954,10 +7085,19 @@ class AppController {
       if (scalePresetsBox) scalePresetsBox.style.display = (mode === 'custom') ? 'flex' : 'none';
 
       if (scalePreviewEl) {
+        const gpxSel = document.getElementById('map-area-gpx-select');
+        const framingEl = document.getElementById('map-area-framing');
+        const radEl = document.getElementById('map-area-corridor-radius');
+        const hasTrk = !!(gpxSel && gpxSel.value);
+        const fMode = (hasTrk && framingEl) ? framingEl.value : 'standard';
+        const radM = radEl ? (radEl.value || '350') : '350';
+        const framingSuffix = fMode === 'corridor'
+          ? ` <span class="font-bold text-blue-700">• Mode Corridor ±${radM} m (fond blanc hors sentier)</span>`
+          : (fMode === 'tight' ? ` <span class="font-bold text-blue-700">• Cadrage serré au plus près de la trace</span>` : '');
         if (mode === 'fit') {
-          scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
+          scalePreviewEl.innerHTML = ((fmt === 'a3_2xa4')
             ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong>, bords de raccord à ras bord (sans découpage, impression sans bordure).`
-            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
+            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`) + framingSuffix;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
           const mapBoxH_m = (mapBoxH_mm / 1000) * denom;
@@ -6965,7 +7105,7 @@ class AppController {
           const mapBoxH_km = mapBoxH_m / 1000;
           const denomFmt = denom.toLocaleString('fr-FR');
           const prefixFmt = fmt === 'a3_2xa4' ? fmtDisplay : fmt.toUpperCase();
-          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
+          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).` + framingSuffix;
         }
       }
     };
@@ -6974,6 +7114,7 @@ class AppController {
     if (orientEl) orientEl.onchange = updateScalePreview;
     if (scaleModeEl) scaleModeEl.onchange = updateScalePreview;
     if (scaleDenomEl) scaleDenomEl.oninput = updateScalePreview;
+    this.bindTrackFramingControls('map-area', { gpxSelectId: 'map-area-gpx-select', onChange: () => updateScalePreview() });
 
     const presetBtns = document.querySelectorAll('.btn-scale-preset');
     presetBtns.forEach(btn => {
@@ -7067,6 +7208,11 @@ class AppController {
       const scaleMode = scaleModeEl ? scaleModeEl.value : 'fit';
       const scaleDenomEl = document.getElementById('map-area-scale-denom');
       const scaleDenom = scaleDenomEl ? (parseInt(scaleDenomEl.value, 10) || 25000) : 25000;
+      const framingEl = document.getElementById('map-area-framing');
+      const corridorEl = document.getElementById('map-area-corridor-radius');
+      const hasActiveTrack = !!(hikeForTrack || (tracksForExport && tracksForExport.length > 0));
+      const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
+      const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
       await PDFExporter.exportMapAreaPDF(this.selectedAreaBounds, {
         title: title,
@@ -7080,6 +7226,8 @@ class AppController {
         trackColor: trackColor,
         trackWidthScale: trackWidthScale,
         trackOpacity: trackOpacity,
+        trackFraming: trackFraming,
+        corridorRadiusM: corridorRadiusM,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -9898,6 +10046,63 @@ class AppController {
     syncUi();
   }
 
+  bindTrackFramingControls(prefix, { gpxSelectId = null, onChange = null } = {}) {
+    const framingEl = document.getElementById(`${prefix}-framing`);
+    const corridorWrap = document.getElementById(`${prefix}-corridor-wrap`);
+    const radiusEl = document.getElementById(`${prefix}-corridor-radius`);
+    const hintEl = document.getElementById(`${prefix}-framing-hint`);
+    const gpxEl = gpxSelectId ? document.getElementById(gpxSelectId) : null;
+    if (!framingEl) return;
+
+    const sync = (notify = false) => {
+      const hasTrack = !gpxEl || !!(gpxEl.value && gpxEl.value !== '');
+      framingEl.disabled = !hasTrack;
+      if (radiusEl) radiusEl.disabled = !hasTrack;
+      framingEl.classList.toggle('opacity-50', !hasTrack);
+      framingEl.classList.toggle('cursor-not-allowed', !hasTrack);
+
+      const mode = hasTrack ? (framingEl.value || 'standard') : 'standard';
+      if (corridorWrap) {
+        corridorWrap.classList.toggle('hidden', mode !== 'corridor');
+      }
+
+      if (hintEl) {
+        if (!hasTrack) {
+          hintEl.textContent = "Sélectionnez un tracé GPX ci-dessus pour activer le cadrage serré ou le mode corridor.";
+        } else if (mode === 'tight') {
+          hintEl.textContent = "Zoome au maximum autour de la trace (~4 % de marge) et ajuste le cadre aux proportions exactes du tracé.";
+        } else if (mode === 'corridor') {
+          const rad = radiusEl ? radiusEl.value : '350';
+          hintEl.textContent = `N'imprime que la carte à moins de ${rad} m autour du sentier : le reste est laissé blanc (économie d'encre).`;
+        } else {
+          hintEl.textContent = gpxEl
+            ? "Utilise toute la zone sélectionnée ; passez en Serré ou Corridor pour imprimer au plus près de la trace."
+            : "Ajuste le zoom au plus près du tracé (~4 % de marge) ou masque le fond de carte hors du corridor.";
+        }
+      }
+
+      if (notify && typeof onChange === 'function') {
+        onChange();
+      }
+    };
+
+    framingEl.onchange = () => sync(true);
+    if (radiusEl) radiusEl.onchange = () => sync(true);
+    if (gpxEl) {
+      gpxEl._onFramingSync = () => sync(true);
+      if (!gpxEl._framingListenerBound) {
+        gpxEl._framingListenerBound = true;
+        gpxEl.addEventListener('change', () => {
+          if (typeof gpxEl._onFramingSync === 'function') {
+            gpxEl._onFramingSync();
+          }
+        });
+      }
+    }
+
+    sync(false);
+  }
+
   // =========================================================================
   // MAP AREA PRINT MODAL (2-CLICK RECTANGLE EXTRACTION)
   // =========================================================================
@@ -10061,10 +10266,19 @@ class AppController {
       if (scalePresetsBox) scalePresetsBox.style.display = (mode === 'custom') ? 'flex' : 'none';
 
       if (scalePreviewEl) {
+        const gpxSel = document.getElementById('map-area-gpx-select');
+        const framingEl = document.getElementById('map-area-framing');
+        const radEl = document.getElementById('map-area-corridor-radius');
+        const hasTrk = !!(gpxSel && gpxSel.value);
+        const fMode = (hasTrk && framingEl) ? framingEl.value : 'standard';
+        const radM = radEl ? (radEl.value || '350') : '350';
+        const framingSuffix = fMode === 'corridor'
+          ? ` <span class="font-bold text-blue-700">• Mode Corridor ±${radM} m (fond blanc hors sentier)</span>`
+          : (fMode === 'tight' ? ` <span class="font-bold text-blue-700">• Cadrage serré au plus près de la trace</span>` : '');
         if (mode === 'fit') {
-          scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
+          scalePreviewEl.innerHTML = ((fmt === 'a3_2xa4')
             ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong>, bords de raccord à ras bord (sans découpage, impression sans bordure).`
-            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
+            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`) + framingSuffix;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
           const mapBoxH_m = (mapBoxH_mm / 1000) * denom;
@@ -10072,7 +10286,7 @@ class AppController {
           const mapBoxH_km = mapBoxH_m / 1000;
           const denomFmt = denom.toLocaleString('fr-FR');
           const prefixFmt = fmt === 'a3_2xa4' ? fmtDisplay : fmt.toUpperCase();
-          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
+          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).` + framingSuffix;
         }
       }
     };
@@ -10081,6 +10295,7 @@ class AppController {
     if (orientEl) orientEl.onchange = updateScalePreview;
     if (scaleModeEl) scaleModeEl.onchange = updateScalePreview;
     if (scaleDenomEl) scaleDenomEl.oninput = updateScalePreview;
+    this.bindTrackFramingControls('map-area', { gpxSelectId: 'map-area-gpx-select', onChange: () => updateScalePreview() });
 
     const presetBtns = document.querySelectorAll('.btn-scale-preset');
     presetBtns.forEach(btn => {
@@ -10174,6 +10389,11 @@ class AppController {
       const scaleMode = scaleModeEl ? scaleModeEl.value : 'fit';
       const scaleDenomEl = document.getElementById('map-area-scale-denom');
       const scaleDenom = scaleDenomEl ? (parseInt(scaleDenomEl.value, 10) || 25000) : 25000;
+      const framingEl = document.getElementById('map-area-framing');
+      const corridorEl = document.getElementById('map-area-corridor-radius');
+      const hasActiveTrack = !!(hikeForTrack || (tracksForExport && tracksForExport.length > 0));
+      const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
+      const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
       await PDFExporter.exportMapAreaPDF(this.selectedAreaBounds, {
         title: title,
@@ -10187,6 +10407,8 @@ class AppController {
         trackColor: trackColor,
         trackWidthScale: trackWidthScale,
         trackOpacity: trackOpacity,
+        trackFraming: trackFraming,
+        corridorRadiusM: corridorRadiusM,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -10313,6 +10535,7 @@ class AppController {
     document.getElementById('modal-hike-info').textContent = `${hike.distanceKm} km • D+ ${hike.elevationGain}m`;
 
     this.bindTrackStyleControls('opt-pdf-track');
+    this.bindTrackFramingControls('opt-pdf');
 
     const formatEl = document.getElementById('opt-pdf-format');
     const syncDownloadPdfFormatUI = () => {
@@ -10375,6 +10598,10 @@ class AppController {
     const trackWidthScale = trackWidthEl ? (parseFloat(trackWidthEl.value) || 1.0) : 1.0;
     const trackOpacityEl = document.getElementById('opt-pdf-track-opacity');
     const trackOpacity = (trackOpacityEl ? (parseInt(trackOpacityEl.value, 10) || 100) : 100) / 100;
+    const framingEl = document.getElementById('opt-pdf-framing');
+    const trackFraming = framingEl ? (framingEl.value || 'standard') : 'standard';
+    const corridorEl = document.getElementById('opt-pdf-corridor-radius');
+    const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
     this.closeDownloadModal();
 
@@ -10415,7 +10642,9 @@ class AppController {
           showUtmGrid: incUtm,
           trackColor: trackColor,
           trackWidthScale: trackWidthScale,
-          trackOpacity: trackOpacity
+          trackOpacity: trackOpacity,
+          trackFraming: trackFraming,
+          corridorRadiusM: corridorRadiusM
         });
         const fmtLabel = isTiledA3 ? 'A3 sur 2×A4' : pdfFormat.toUpperCase();
         const styleLabel = !isTiledA3 && pdfOrientation === 'landscape'

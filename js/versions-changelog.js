@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.24';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.25';
   window.MAPRANDO_CURRENT_DATE = '04/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.25',
+      date: '04/12/2026',
+      builds: 'v275',
+      title: 'Cadrage PDF minimal autour de la trace (Serré au plus près & Mode Corridor blanc)',
+      details: 'Ajout dans Fiche Randonnée (Randonner) et Imprimer une zone (Randonner / Cartes & Outils) du sélecteur « Cadrage autour du tracé » : mode « Serré au plus près de la trace » (zoom continu maximal, marge minimale ~4 % et cadre papier ajusté aux proportions du parcours, libérant une colonne pour le profil en Paysage) et mode « Corridor » (masquage en fond blanc hors d\'une bande de 150 m à 750 m autour du sentier pour économiser l\'encre), avec correction de l\'alignement exact des tuiles et recentrage IGN TOP 25.'
+    },
     {
       version: 'α3.24',
       date: '04/12/2026',
