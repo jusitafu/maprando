@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.23';
-  window.MAPRANDO_CURRENT_DATE = '03/12/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.24';
+  window.MAPRANDO_CURRENT_DATE = '04/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.24',
+      date: '04/12/2026',
+      builds: 'v273',
+      title: 'Style du tracé PDF personnalisable & Format « A3 sur 2 feuilles A4 (recouvrement 2 cm) »',
+      details: 'Dans les deux modules (Randonner et Cartes & Outils), réglage complet du tracé GPX imprimé en PDF (couleur + sélecteur libre, épaisseur 0,5× à 2,5×, opacité/transparence 20 % à 100 % avec aperçu en direct) et ajout du format « A3 sur 2 feuilles A4 (recouvrement 2 cm) » avec repères de découpe/collage, échelle vraie préservée et profil altimétrique optionnel sur une 3ᵉ feuille A4.'
+    },
     {
       version: 'α3.23',
       date: '03/12/2026',

@@ -6,6 +6,14 @@
 
 class PDFExporter {
   /**
+   * Formate un entier avec separateurs milliers ASCII (WinAnsi safe pour jsPDF Helvetica,
+   * evite U+202F de fr-FR qui s'affiche en "/" et fausse align:'right').
+   */
+  static _fmtScaleInt(n) {
+    return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ');
+  }
+
+  /**
    * Identifie la (ou les) feuille(s) IGN TOP 25 / Série Bleue couvrant l'emprise géographique
    * Retourne la référence commerciale (ex: 3346 OT), le titre officiel, l'année d'édition papier
    * et le libellé à apposer sur le côté droit de la carte imprimée.
@@ -92,6 +100,10 @@ class PDFExporter {
     const centerLat = (minLat + maxLat) / 2;
     const centerLon = (minLon + maxLon) / 2;
     const isA3 = options.isA3 || false;
+    const skipLeftTicks = !!options.skipLeftTicks;
+    const skipRightTicks = !!options.skipRightTicks;
+    const skipTopTicks = !!options.skipTopTicks;
+    const skipBottomTicks = !!options.skipBottomTicks;
 
     const centerUtm = MapManager.latLonToUtm(centerLat, centerLon);
     const zone = centerUtm.zone;
@@ -165,7 +177,7 @@ class PDFExporter {
       const rightPt = latLonToPdfMm(rightLl.lat, rightLl.lon);
 
       // Bord latéral gauche
-      if (leftPt.y >= mapY + 2 && leftPt.y <= mapY + mapH - 2) {
+      if (!skipLeftTicks && leftPt.y >= mapY + 2 && leftPt.y <= mapY + mapH - 2) {
         doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.4);
         doc.line(mapX - 2.5, leftPt.y, mapX, leftPt.y); // Tick vers l'extérieur
@@ -175,7 +187,7 @@ class PDFExporter {
       }
 
       // Bord latéral droit
-      if (rightPt.y >= mapY + 2 && rightPt.y <= mapY + mapH - 2) {
+      if (!skipRightTicks && rightPt.y >= mapY + 2 && rightPt.y <= mapY + mapH - 2) {
         doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.4);
         doc.line(mapX + mapW, rightPt.y, mapX + mapW + 2.5, rightPt.y); // Tick vers l'extérieur
@@ -214,7 +226,7 @@ class PDFExporter {
       const botPt = latLonToPdfMm(botLl.lat, botLl.lon);
 
       // Bord supérieur
-      if (topPt.x >= mapX + 3 && topPt.x <= mapX + mapW - 3) {
+      if (!skipTopTicks && topPt.x >= mapX + 3 && topPt.x <= mapX + mapW - 3) {
         doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.4);
         doc.line(topPt.x, mapY - 2.5, topPt.x, mapY);
@@ -224,7 +236,7 @@ class PDFExporter {
       }
 
       // Bord inférieur
-      if (botPt.x >= mapX + 3 && botPt.x <= mapX + mapW - 3) {
+      if (!skipBottomTicks && botPt.x >= mapX + 3 && botPt.x <= mapX + mapW - 3) {
         doc.setDrawColor(2, 132, 199);
         doc.setLineWidth(0.4);
         doc.line(botPt.x, mapY + mapH, botPt.x, mapY + mapH + 2.5);
@@ -235,11 +247,847 @@ class PDFExporter {
     }
   }
 
+  /**
+   * Découpe un sous-rectangle exact d'un canvas source vers un JPEG haute qualité
+   */
+  static _sliceCanvasToJpeg(srcCanvas, sx, sy, sw, sh) {
+    const tmp = document.createElement('canvas');
+    tmp.width = Math.max(1, Math.round(sw));
+    tmp.height = Math.max(1, Math.round(sh));
+    const tCtx = tmp.getContext('2d');
+    tCtx.imageSmoothingEnabled = true;
+    tCtx.imageSmoothingQuality = 'high';
+    tCtx.drawImage(srcCanvas, sx, sy, sw, sh, 0, 0, tmp.width, tmp.height);
+    const data = tmp.toDataURL('image/jpeg', 0.95);
+    tmp.width = 0;
+    tmp.height = 0;
+    return data;
+  }
+
+  /**
+   * Calcule les sous-bornes exactes [minLat, minLon] / [maxLat, maxLon] en projection Web Mercator
+   */
+  static _computeMercatorSubBounds(bounds, fracX0, fracX1, fracY0, fracY1) {
+    const minLat = bounds[0][0];
+    const minLon = bounds[0][1];
+    const maxLat = bounds[1][0];
+    const maxLon = bounds[1][1];
+    const lon2n = (lon) => (lon + 180) / 360;
+    const lat2n = (lat) => (1 - Math.log(Math.tan((lat * Math.PI) / 180) + 1 / Math.cos((lat * Math.PI) / 180)) / Math.PI) / 2;
+    const n2lon = (x) => x * 360 - 180;
+    const n2lat = (y) => (180 / Math.PI) * Math.atan(0.5 * (Math.exp(Math.PI - 2 * Math.PI * y) - Math.exp(-(Math.PI - 2 * Math.PI * y))));
+
+    const tx0 = lon2n(minLon);
+    const tx1 = lon2n(maxLon);
+    const ty0 = lat2n(maxLat);
+    const ty1 = lat2n(minLat);
+
+    const sMinLon = n2lon(tx0 + fracX0 * (tx1 - tx0));
+    const sMaxLon = n2lon(tx0 + fracX1 * (tx1 - tx0));
+    const sMaxLat = n2lat(ty0 + fracY0 * (ty1 - ty0));
+    const sMinLat = n2lat(ty0 + fracY1 * (ty1 - ty0));
+    return [[sMinLat, sMinLon], [sMaxLat, sMaxLon]];
+  }
+
+  /**
+   * Trace les repères discrets de coupe / recouvrement de 2 cm pour l'assemblage A3 sur 2 x A4
+   */
+  static _drawOverlapGuides(doc, { isHorizontalSplit, pageIdx, mapX, mapY, mapW, mapH, overlapMm = 20 }) {
+    doc.saveGraphicsState && doc.saveGraphicsState();
+    const drawCross = (cx, cy) => {
+      doc.setDrawColor(220, 38, 38);
+      doc.setLineWidth(0.3);
+      doc.line(cx - 2, cy, cx + 2, cy);
+      doc.line(cx, cy - 2, cx, cy + 2);
+    };
+
+    if (isHorizontalSplit) {
+      const seamX = pageIdx === 0 ? (mapX + mapW - overlapMm) : (mapX + overlapMm);
+      const edgeX = pageIdx === 0 ? (mapX + mapW) : mapX;
+      doc.setDrawColor(220, 38, 38);
+      doc.setLineWidth(0.3);
+      if (doc.setLineDashPattern) doc.setLineDashPattern([2, 2], 0);
+      doc.line(seamX, mapY, seamX, mapY + mapH);
+      if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+
+      drawCross(seamX, mapY - 3);
+      drawCross(seamX, mapY + mapH + 3);
+      drawCross(edgeX, mapY - 3);
+      drawCross(edgeX, mapY + mapH + 3);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.2);
+      doc.setTextColor(185, 28, 28);
+      const label = pageIdx === 0
+        ? 'Bord de raccord - Recouvrement 2 cm (superposer Feuille 2/2)'
+        : 'Decouper sur ce bord - Recouvrement 2 cm (coller sur Feuille 1/2)';
+      const txtW = doc.getTextWidth(label);
+      const textX = pageIdx === 0 ? (edgeX + 5.5) : (edgeX - 4.0);
+      const textY = mapY + (mapH / 2) + (txtW / 2);
+      doc.text(label, textX, textY, { angle: 270 });
+    } else {
+      const seamY = pageIdx === 0 ? (mapY + mapH - overlapMm) : (mapY + overlapMm);
+      const edgeY = pageIdx === 0 ? (mapY + mapH) : mapY;
+      doc.setDrawColor(220, 38, 38);
+      doc.setLineWidth(0.3);
+      if (doc.setLineDashPattern) doc.setLineDashPattern([2, 2], 0);
+      doc.line(mapX, seamY, mapX + mapW, seamY);
+      if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+
+      drawCross(mapX - 3, seamY);
+      drawCross(mapX + mapW + 3, seamY);
+      drawCross(mapX - 3, edgeY);
+      drawCross(mapX + mapW + 3, edgeY);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.5);
+      doc.setTextColor(185, 28, 28);
+      const label = pageIdx === 0
+        ? '--- Bord de raccord - Recouvrement 2 cm (superposer Feuille 2/2) ---'
+        : '--- Decouper sur ce bord - Recouvrement 2 cm (coller sur Feuille 1/2) ---';
+      const labelY = pageIdx === 0 ? (edgeY + 4.0) : (edgeY - 3.0);
+      doc.text(label, mapX + (mapW / 2), labelY, { align: 'center' });
+    }
+
+    if (doc.setLineDashPattern) doc.setLineDashPattern([], 0);
+    doc.restoreGraphicsState && doc.restoreGraphicsState();
+  }
+
+  /**
+   * Trace le cartouche d'échelle vraie et coordonnées coin sur une feuille A4 issue du découpage A3 sur 2xA4
+   */
+  static _drawTiledSheetExtras(doc, {
+    pageWidth, pageHeight, isHorizontalSplit, pageIdx,
+    mapX, mapY, mapW, mapH, subBounds, finalScale,
+    mapLayer, ignSheetInfo, showUtm, showCoords, centerLat, centerLon
+  }) {
+    const sMinLat = subBounds[0][0];
+    const sMinLon = subBounds[0][1];
+    const sMaxLat = subBounds[1][0];
+    const sMaxLon = subBounds[1][1];
+
+    if (showCoords) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.4);
+      const corners = [
+        { txt: `Lat ${sMaxLat.toFixed(4)}° • Lon ${sMinLon.toFixed(4)}°`, left: true, top: true },
+        { txt: `Lat ${sMaxLat.toFixed(4)}° • Lon ${sMaxLon.toFixed(4)}°`, left: false, top: true },
+        { txt: `Lat ${sMinLat.toFixed(4)}° • Lon ${sMinLon.toFixed(4)}°`, left: true, top: false },
+        { txt: `Lat ${sMinLat.toFixed(4)}° • Lon ${sMaxLon.toFixed(4)}°`, left: false, top: false }
+      ];
+      corners.forEach(c => {
+        const w = doc.getTextWidth(c.txt) + 3;
+        const bx = c.left ? (mapX + 1.5) : (mapX + mapW - w - 1.5);
+        const by = c.top ? (mapY + 1.5) : (mapY + mapH - 5.5);
+        doc.setFillColor(15, 23, 42);
+        doc.roundedRect(bx, by, w, 4.0, 0.8, 0.8, 'F');
+        doc.setTextColor(255, 255, 255);
+        doc.text(c.txt, bx + 1.5, by + 2.9);
+      });
+    }
+
+    // Référence IGN TOP 25 verticale sur le bord extérieur libre
+    if (ignSheetInfo && ignSheetInfo.verticalText && (pageIdx === 1 || !isHorizontalSplit)) {
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(5.2);
+      doc.setTextColor(30, 41, 59);
+      const vTextW = doc.getTextWidth(ignSheetInfo.verticalText);
+      const xIgn = pageWidth - 5.2;
+      const yStart = (mapY + (mapH / 2)) + (vTextW / 2);
+      doc.text(ignSheetInfo.verticalText, xIgn, yStart, { angle: 270 });
+    }
+
+    // Barre d'échelle vraie + carroyage UTM en pied de carte (sauf Page 1 du split vertical où le bord bas est la couture)
+    if (isHorizontalSplit || pageIdx === 1) {
+      const calibY = Math.min(pageHeight - 11.5, mapY + mapH + 8.5);
+      const calibX = mapX;
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.65);
+      doc.line(calibX, calibY, calibX + 10, calibY);
+      doc.line(calibX, calibY - 2.2, calibX, calibY + 2.2);
+      doc.line(calibX + 10, calibY - 2.2, calibX + 10, calibY + 2.2);
+
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(6.4);
+      doc.setTextColor(15, 23, 42);
+      doc.text('1 cm', calibX + 5, calibY - 2.6, { align: 'center' });
+
+      const metersPerCm = finalScale / 100;
+      doc.setFontSize(5.8);
+      doc.setTextColor(5, 150, 105);
+      const cmInMetersText = '= ' + (metersPerCm >= 1000 ? (metersPerCm / 1000) + ' km' : metersPerCm + ' m');
+      doc.text(cmInMetersText, calibX + 5, calibY + 3.8, { align: 'center' });
+
+      const barX = calibX + 19;
+      const barY = calibY - 1.3;
+      const barH = 2.4;
+      const cmSegments = isHorizontalSplit ? 3 : 4;
+      for (let c = 0; c < cmSegments; c++) {
+        const segX = barX + (c * 10);
+        doc.setFillColor(c % 2 === 0 ? 15 : 255, c % 2 === 0 ? 23 : 255, c % 2 === 0 ? 42 : 255);
+        doc.rect(segX, barY, 10, barH, 'F');
+        doc.setDrawColor(15, 23, 42);
+        doc.setLineWidth(0.2);
+        doc.rect(segX, barY, 10, barH, 'S');
+        const distM = c * metersPerCm;
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(4.8);
+        doc.setTextColor(71, 85, 105);
+        doc.text(distM === 0 ? '0' : (distM >= 1000 ? (distM / 1000) + 'km' : distM + 'm'), segX, barY - 0.9, { align: 'center' });
+      }
+      const totalDistM = cmSegments * metersPerCm;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(4.8);
+      doc.setTextColor(71, 85, 105);
+      doc.text(totalDistM >= 1000 ? (totalDistM / 1000) + ' km' : totalDistM + ' m', barX + (cmSegments * 10), barY - 0.9, { align: 'center' });
+
+      const infoX = barX + (cmSegments * 10) + 5;
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(7.0);
+      doc.setTextColor(15, 23, 42);
+      doc.text('ECHELLE VRAIE 1 : ' + this._fmtScaleInt(finalScale), infoX, calibY - 0.6);
+
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(5.2);
+      doc.setTextColor(71, 85, 105);
+      doc.text('A3 sur 2xA4 (recouvrement 2 cm) • Imprimer a 100%', infoX, calibY + 2.3);
+
+      if (ignSheetInfo && ignSheetInfo.primary) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.0);
+        doc.setTextColor(30, 41, 59);
+        const refTxt = `TOP 25 n° ${ignSheetInfo.primary.label} (Ed. ${ignSheetInfo.primary.annee})`;
+        doc.text(refTxt.length > 46 ? refTxt.substring(0, 44) + '...' : refTxt, infoX, calibY + 4.9);
+      }
+
+      if (showUtm && typeof MapManager !== 'undefined') {
+        const cUtm = (typeof MapManager.latLonToUtm === 'function') ? MapManager.latLonToUtm(centerLat, centerLon) : null;
+        const zoneStr = (cUtm && cUtm.zone) ? (cUtm.zone + (cUtm.band || '')) : '31T';
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(5.6);
+        doc.setTextColor(2, 132, 199);
+        doc.text(`UTM WGS84 ${zoneStr} (1 km)`, mapX + mapW, calibY - 0.3, { align: 'right' });
+      }
+    }
+  }
+
+  /**
+   * Coeur de découpage et génération d'une carte A3 sur 2 feuilles A4 avec recouvrement exact de 2 cm
+   */
+  static async _renderA3SplitPages(doc, cfg) {
+    const {
+      isHorizontalSplit, sheetOrient,
+      tileMaxW, tileMaxH, maxTotalW, maxTotalH, overlapMm,
+      effMapW, effMapH, actualBounds, finalScale,
+      pseudoHike, mapLayer, trackColor, renderOpts,
+      ignSheetInfo, showUtm, showCoords,
+      centerLat, centerLon, drawHeaderFn
+    } = cfg;
+
+    const pageWidth = doc.internal.pageSize.getWidth();
+    const pageHeight = doc.internal.pageSize.getHeight();
+
+    const pxW = Math.max(800, Math.round(effMapW * 7.5));
+    const pxH = Math.max(800, Math.round(effMapH * 7.5));
+    const fullResult = await this.renderStaticMap(
+      pseudoHike, pxW, pxH, mapLayer, 1.0, trackColor,
+      Object.assign({}, renderOpts, { showUtmGrid: false, fitExactBounds: true, returnCanvas: true, canvasBottomOffsetPx: 48, hideCanvasAttribution: true })
+    );
+
+    const srcCanvas = fullResult && fullResult.canvas;
+    const halfW = isHorizontalSplit ? ((effMapW + overlapMm) / 2) : effMapW;
+    const halfH = isHorizontalSplit ? effMapH : ((effMapH + overlapMm) / 2);
+
+    for (let pageIdx = 0; pageIdx < 2; pageIdx++) {
+      if (pageIdx === 1) {
+        doc.addPage('a4', sheetOrient);
+      }
+
+      const halfLabel = pageIdx === 0
+        ? (isHorizontalSplit ? 'FEUILLE 1/2 (OUEST)' : 'FEUILLE 1/2 (NORD)')
+        : (isHorizontalSplit ? 'FEUILLE 2/2 (EST)' : 'FEUILLE 2/2 (SUD)');
+
+      drawHeaderFn(pageIdx, halfLabel, pageWidth, pageHeight);
+
+      let pMapX, pMapY, pMapW, pMapH, fracX0, fracX1, fracY0, fracY1;
+      if (isHorizontalSplit) {
+        pMapW = halfW;
+        pMapH = effMapH;
+        pMapY = 34 + (tileMaxH - effMapH) / 2;
+        fracY0 = 0;
+        fracY1 = 1;
+        if (pageIdx === 0) {
+          pMapX = (pageWidth - 10) - halfW;
+          fracX0 = 0;
+          fracX1 = halfW / effMapW;
+        } else {
+          pMapX = 10;
+          fracX0 = (effMapW - halfW) / effMapW;
+          fracX1 = 1;
+        }
+      } else {
+        pMapW = effMapW;
+        pMapH = halfH;
+        pMapX = 16 + (tileMaxW - effMapW) / 2;
+        fracX0 = 0;
+        fracX1 = 1;
+        if (pageIdx === 0) {
+          pMapY = 30;
+          fracY0 = 0;
+          fracY1 = halfH / effMapH;
+        } else {
+          pMapY = 12;
+          fracY0 = (effMapH - halfH) / effMapH;
+          fracY1 = 1;
+        }
+      }
+
+      if (srcCanvas) {
+        const sx = fracX0 * srcCanvas.width;
+        const sy = fracY0 * srcCanvas.height;
+        const sw = Math.max(1, (fracX1 - fracX0) * srcCanvas.width);
+        const sh = Math.max(1, (fracY1 - fracY0) * srcCanvas.height);
+        const sliceJpg = this._sliceCanvasToJpeg(srcCanvas, sx, sy, sw, sh);
+        doc.addImage(sliceJpg, 'JPEG', pMapX, pMapY, pMapW, pMapH, undefined, 'SLOW');
+      }
+
+      const subBounds = this._computeMercatorSubBounds(actualBounds, fracX0, fracX1, fracY0, fracY1);
+
+      if (showUtm && typeof MapManager !== 'undefined') {
+        this.drawUtmGridVector(doc, subBounds, pMapX, pMapY, pMapW, pMapH, {
+          isA3: true,
+          skipLeftTicks: isHorizontalSplit && pageIdx === 1,
+          skipRightTicks: isHorizontalSplit && pageIdx === 0,
+          skipTopTicks: !isHorizontalSplit && pageIdx === 1,
+          skipBottomTicks: !isHorizontalSplit && pageIdx === 0
+        });
+      }
+
+      doc.setDrawColor(15, 23, 42);
+      doc.setLineWidth(0.5);
+      doc.rect(pMapX, pMapY, pMapW, pMapH);
+
+      this._drawOverlapGuides(doc, {
+        isHorizontalSplit, pageIdx,
+        mapX: pMapX, mapY: pMapY, mapW: pMapW, mapH: pMapH,
+        overlapMm
+      });
+
+      this._drawTiledSheetExtras(doc, {
+        pageWidth, pageHeight, isHorizontalSplit, pageIdx,
+        mapX: pMapX, mapY: pMapY, mapW: pMapW, mapH: pMapH,
+        subBounds, finalScale, mapLayer, ignSheetInfo,
+        showUtm, showCoords, centerLat, centerLon
+      });
+    }
+
+    if (srcCanvas) {
+      srcCanvas.width = 0;
+      srcCanvas.height = 0;
+    }
+  }
+
+  /**
+   * Export Fiche Randonnée en A3 découpé sur 2 feuilles A4 (recouvrement 2 cm) + 3e feuille optionnelle (Profil / Notes)
+   */
+  static async _exportFicheA3On2xA4(hike, options = {}) {
+    const { jsPDF } = window.jspdf;
+    const orientation = (options.orientation || 'landscape').toLowerCase();
+    const isHorizontalSplit = (orientation === 'landscape');
+    const sheetOrient = isHorizontalSplit ? 'portrait' : 'landscape';
+    const mapLayer = options.mapLayer || 'igntop25';
+    const includeProfile = options.includeProfile === true;
+    const includeNotes = options.includeNotes !== false;
+    const showUtm = options.showUtmGrid !== false;
+
+    const doc = new jsPDF({
+      orientation: sheetOrient,
+      unit: 'mm',
+      format: 'a4',
+      compress: true
+    });
+
+    const overlapMm = 20;
+    const tileMaxW = isHorizontalSplit ? 186 : 265;
+    const tileMaxH = isHorizontalSplit ? 241 : 166;
+    const maxTotalW = isHorizontalSplit ? 352 : 265;
+    const maxTotalH = isHorizontalSplit ? 241 : 312;
+
+    // Déterminer l'emprise centrée sur la trace avec ~10% de marge et proportions exactes A3 (sans déformation)
+    let pts = hike.points || [];
+    if (pts.length === 0 && hike.rawGpx && typeof GPXParser !== 'undefined') {
+      try {
+        const parsed = GPXParser.parse(hike.rawGpx, hike.filename || 'trace.gpx');
+        pts = parsed.points || [];
+      } catch (e) {}
+    }
+    let bounds = hike.bounds;
+    if ((!bounds || !bounds[0] || !bounds[1]) && pts.length > 0) {
+      let minLa = 90, maxLa = -90, minLo = 180, maxLo = -180;
+      for (const p of pts) {
+        if (p.lat < minLa) minLa = p.lat;
+        if (p.lat > maxLa) maxLa = p.lat;
+        if (p.lon < minLo) minLo = p.lon;
+        if (p.lon > maxLo) maxLo = p.lon;
+      }
+      bounds = [[minLa, minLo], [maxLa, maxLo]];
+    }
+    if (!bounds || !bounds[0] || !bounds[1]) {
+      const sp = hike.startPoint || { lat: 43.1189, lon: 5.8033 };
+      bounds = [[sp.lat - 0.015, sp.lon - 0.015], [sp.lat + 0.015, sp.lon + 0.015]];
+    }
+
+    const centerLat = (bounds[0][0] + bounds[1][0]) / 2;
+    const centerLon = (bounds[0][1] + bounds[1][1]) / 2;
+    const metersPerLat = 111139;
+    const metersPerLon = 111139 * Math.cos((centerLat * Math.PI) / 180);
+
+    const rawSpanLat = Math.max(0.004, Math.abs(bounds[1][0] - bounds[0][0]) * 1.16);
+    const rawSpanLon = Math.max(0.005, Math.abs(bounds[1][1] - bounds[0][1]) * 1.16);
+    const rawMetersY = rawSpanLat * metersPerLat;
+    const rawMetersX = rawSpanLon * metersPerLon;
+
+    const reqScaleMPerMm = Math.max(rawMetersX / maxTotalW, rawMetersY / maxTotalH);
+    const targetGroundW = reqScaleMPerMm * maxTotalW;
+    const targetGroundH = reqScaleMPerMm * maxTotalH;
+
+    const dLatHalf = (targetGroundH / metersPerLat) / 2;
+    const dLonHalf = (targetGroundW / metersPerLon) / 2;
+    const actualBounds = [
+      [centerLat - dLatHalf, centerLon - dLonHalf],
+      [centerLat + dLatHalf, centerLon + dLonHalf]
+    ];
+    const finalScale = Math.max(1000, Math.round((targetGroundH / (maxTotalH / 1000)) / 100) * 100);
+
+    const isInsideFrance = (centerLat >= 41.0 && centerLat <= 51.5 && centerLon >= -5.5 && centerLon <= 10.0);
+    const layerNames = {
+      igntop25: isInsideFrance ? 'IGN TOP 25' : 'OpenTopoMap',
+      ign: isInsideFrance ? 'IGN TOP 25' : 'OpenTopoMap',
+      ignplan: isInsideFrance ? 'Plan IGN v2' : 'OpenTopoMap',
+      grmap: 'Carte des GR',
+      satellite: 'Satellite HD'
+    };
+    const shortLayer = layerNames[mapLayer] || mapLayer.toUpperCase();
+    const ignSheetInfo = (mapLayer === 'igntop25' || mapLayer === 'ign') ? this.getIgnSheetInfoForBounds(actualBounds) : null;
+
+    const ibpVal = (typeof hike.ibp === 'number') ? hike.ibp : ((typeof GPXParser !== 'undefined') ? GPXParser.calculateIBP(hike) : 50);
+    const ibpInfo = (typeof GPXParser !== 'undefined') ? GPXParser.getIBPLevel(ibpVal) : { level: 3 };
+    const startPt = hike.startPoint || (pts[0] ? { lat: pts[0].lat, lon: pts[0].lon } : { lat: centerLat, lon: centerLon });
+    const pseudoHike = Object.assign({}, hike, { bounds: actualBounds, points: pts, startPoint: startPt });
+
+    await this._renderA3SplitPages(doc, {
+      isHorizontalSplit,
+      sheetOrient,
+      tileMaxW,
+      tileMaxH,
+      maxTotalW,
+      maxTotalH,
+      overlapMm,
+      effMapW: maxTotalW,
+      effMapH: maxTotalH,
+      actualBounds,
+      finalScale,
+      pseudoHike,
+      mapLayer,
+      trackColor: options.trackColor || '#1d4ed8',
+      renderOpts: options,
+      ignSheetInfo,
+      showUtm,
+      showCoords: true,
+      centerLat,
+      centerLon,
+      drawHeaderFn: (pageIdx, halfLabel, pW) => {
+        const mx = isHorizontalSplit ? 12 : 16;
+        const cw = pW - mx * 2;
+        if (!isHorizontalSplit && pageIdx === 1) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          doc.setTextColor(15, 23, 42);
+          doc.text(`FICHE A3 SUR 2xA4 — ${halfLabel} • ${hike.name || 'Randonnee'}`, mx, 5.2);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.5);
+          doc.setTextColor(71, 85, 105);
+          doc.text(`${shortLayer} • 1:${this._fmtScaleInt(finalScale)}`, pW - mx, 5.2, { align: 'right' });
+          return;
+        }
+        const bH = isHorizontalSplit ? 10 : 8.5;
+        doc.setFillColor(15, 23, 42);
+        doc.rect(mx, 8, cw, bH, 'F');
+
+        try {
+          const logoImg = document.getElementById('app-logo-white') || document.getElementById('app-logo');
+          if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+            const asp = logoImg.naturalWidth / logoImg.naturalHeight;
+            const lh = bH - 2.5;
+            doc.addImage(logoImg, 'PNG', mx + 2.5, 9.25, Math.min(lh * asp, 40), lh);
+          }
+        } catch (e) {}
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(isHorizontalSplit ? 9 : 8.2);
+        doc.text(`FICHE RANDONNEE A3 SUR 2xA4 — ${halfLabel}`, pW - mx - 3, 8 + bH * 0.45, { align: 'right' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(203, 213, 225);
+        doc.text(`${shortLayer} • Echelle 1:${this._fmtScaleInt(finalScale)} • Recouvrement 2 cm`, pW - mx - 3, 8 + bH * 0.82, { align: 'right' });
+
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(isHorizontalSplit ? 10 : 9);
+        const tStr = doc.splitTextToSize(hike.name || 'Randonnee', cw)[0];
+        doc.text(tStr, mx, 8 + bH + 4.2);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(71, 85, 105);
+        const metaLine = `${hike.distanceKm || '?'} km • D+ ${hike.elevationGain || 0} m • IBP ${ibpVal} (Niv. ${ibpInfo.level}) • Alt ${hike.minElevation || '-'}m/${hike.maxElevation || '-'}m • Depart ${startPt.lat.toFixed(4)}°, ${startPt.lon.toFixed(4)}°`;
+        doc.text(metaLine, mx, 8 + bH + 7.6);
+      }
+    });
+
+    // Page 3 optionnelle : Profil altimétrique et/ou Notes
+    const hasCustomNotes = includeNotes && !!(hike.notes && hike.notes.trim().length > 0);
+    if (includeProfile || hasCustomNotes) {
+      doc.addPage('a4', 'portrait');
+      const pW = doc.internal.pageSize.getWidth();
+      const pH = doc.internal.pageSize.getHeight();
+      const m = 14;
+      const cw = pW - m * 2;
+      let y = 14;
+
+      doc.setFillColor(15, 23, 42);
+      doc.rect(m, y, cw, 16, 'F');
+      try {
+        const logoImg = document.getElementById('app-logo-white') || document.getElementById('app-logo');
+        if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+          const asp = logoImg.naturalWidth / logoImg.naturalHeight;
+          doc.addImage(logoImg, 'PNG', m + 3, y + 2.5, Math.min(11 * asp, 50), 11);
+        }
+      } catch (e) {}
+      doc.setTextColor(255, 255, 255);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(12);
+      doc.text('PROFIL ALTIMETRIQUE & INFOS PRATIQUES', pW - m - 4, y + 7.2, { align: 'right' });
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.5);
+      doc.setTextColor(203, 213, 225);
+      doc.text('Annexe Feuille 3/3 — Accompagnement carte A3 sur 2xA4', pW - m - 4, y + 12.6, { align: 'right' });
+      y += 22;
+
+      doc.setTextColor(15, 23, 42);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(14);
+      const tLines = doc.splitTextToSize(hike.name || 'Randonnee', cw);
+      doc.text(tLines, m, y);
+      y += tLines.length * 5.5 + 4;
+
+      const metrics = [
+        { label: 'DISTANCE', val: `${hike.distanceKm} km` },
+        { label: 'DENIVELE D+', val: `+${hike.elevationGain} m` },
+        { label: 'IBP INDEX', val: `${ibpVal} (Niv. ${ibpInfo.level})` },
+        { label: 'ALTITUDE', val: `${hike.minElevation}m / ${hike.maxElevation}m` },
+        { label: 'DUREE EST.', val: hike.estimatedDuration || '3h30' }
+      ];
+      const boxW = (cw - 8) / 5;
+      metrics.forEach((mt, idx) => {
+        const bx = m + idx * (boxW + 2);
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(226, 232, 240);
+        doc.roundedRect(bx, y, boxW, 16, 2, 2, 'FD');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(mt.label, bx + boxW / 2, y + 6, { align: 'center' });
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(9.5);
+        doc.setTextColor(15, 23, 42);
+        doc.text(mt.val, bx + boxW / 2, y + 13, { align: 'center' });
+      });
+      y += 22;
+
+      if (includeProfile) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(15, 23, 42);
+        doc.text(`PROFIL ALTIMETRIQUE (${hike.distanceKm || '?'} km • D+ ${hike.elevationGain || 0} m)`, m, y);
+        y += 4;
+        const profH = 92;
+        try {
+          const profImg = ElevationProfile.renderStaticChart(hike, 1200, 440);
+          if (profImg) {
+            doc.addImage(profImg, 'PNG', m, y, cw, profH);
+            doc.setDrawColor(203, 213, 225);
+            doc.rect(m, y, cw, profH);
+            y += profH + 8;
+          }
+        } catch (err) {
+          console.warn('Erreur profil page 3 :', err);
+        }
+      }
+
+      if (includeNotes) {
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(11);
+        doc.setTextColor(15, 23, 42);
+        doc.text('NOTES LIBRES & CONSEILS PRATIQUES', m, y);
+        y += 4;
+        const notesH = Math.max(30, pH - y - 18);
+        doc.setFillColor(248, 250, 252);
+        doc.setDrawColor(226, 232, 240);
+        doc.roundedRect(m, y, cw, notesH, 2, 2, 'FD');
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.8);
+        doc.setTextColor(51, 65, 85);
+        const notesText = (hike.notes && hike.notes.trim().length > 0)
+          ? hike.notes
+          : "Aucune note particuliere pour cette randonnee. Pensez a emporter de l'eau en quantite suffisante, de bonnes chaussures de marche et a verifier la meteo avant le depart.";
+        doc.text(doc.splitTextToSize(notesText, cw - 8), m + 4, y + 6);
+      }
+    }
+
+    const totalPages = doc.internal.getNumberOfPages();
+    const todayStr = new Date().toLocaleDateString('fr-FR');
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      const pw = doc.internal.pageSize.getWidth();
+      const ph = doc.internal.pageSize.getHeight();
+      const m = 14;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`RandoFinder - ${hike.name || 'Randonnee'} | Page ${p}/${totalPages}`, m, ph - 4.5);
+      doc.text(`Genere le ${todayStr} • A3 sur 2xA4 (${isHorizontalSplit ? 'Paysage' : 'Portrait'})`, pw - m, ph - 4.5, { align: 'right' });
+    }
+
+    const safeName = (hike.name || 'Fiche_Randonnee').replace(/[\\/:*?"<>|]/g, '_');
+    doc.save(`Fiche_${safeName}_A3_2xA4_${isHorizontalSplit ? 'Paysage' : 'Portrait'}.pdf`);
+  }
+
+  /**
+   * Export Extrait de carte ("Imprimer une zone") en A3 sur 2 feuilles A4 avec recouvrement de 2 cm
+   */
+  static async _exportMapAreaA3On2xA4(bounds, options = {}) {
+    const { jsPDF } = window.jspdf;
+    const orientation = (options.orientation || 'landscape').toLowerCase();
+    const isHorizontalSplit = (orientation === 'landscape');
+    const sheetOrient = isHorizontalSplit ? 'portrait' : 'landscape';
+    const mapLayer = options.mapLayer || 'igntop25';
+    const title = options.title || 'Extrait de Carte';
+    const showCoords = options.showCoords !== false;
+    const showUtm = options.showUtmGrid !== false;
+    const scaleMode = options.scaleMode || 'custom';
+    const userScaleDenom = parseInt(options.scaleDenom, 10) || 25000;
+
+    const doc = new jsPDF({
+      orientation: sheetOrient,
+      unit: 'mm',
+      format: 'a4',
+      compress: true
+    });
+
+    const overlapMm = 20;
+    const tileMaxW = isHorizontalSplit ? 186 : 265;
+    const tileMaxH = isHorizontalSplit ? 241 : 166;
+    const maxTotalW = isHorizontalSplit ? 352 : 265;
+    const maxTotalH = isHorizontalSplit ? 241 : 312;
+
+    let minLat = bounds[0][0];
+    let minLon = bounds[0][1];
+    let maxLat = bounds[1][0];
+    let maxLon = bounds[1][1];
+    const origCenterLat = (minLat + maxLat) / 2;
+    const origCenterLon = (minLon + maxLon) / 2;
+    const metersPerLat = 111139;
+    const metersPerLon = 111139 * Math.cos((origCenterLat * Math.PI) / 180);
+
+    let effMapW = maxTotalW;
+    let effMapH = maxTotalH;
+    let finalScale = userScaleDenom;
+    let actualBounds;
+
+    if (scaleMode === 'custom' && userScaleDenom > 0) {
+      finalScale = userScaleDenom;
+      const groundW_m = (maxTotalW / 1000) * finalScale;
+      const groundH_m = (maxTotalH / 1000) * finalScale;
+      const dLat = groundH_m / metersPerLat;
+      const dLon = groundW_m / metersPerLon;
+      minLat = origCenterLat - dLat / 2;
+      maxLat = origCenterLat + dLat / 2;
+      minLon = origCenterLon - dLon / 2;
+      maxLon = origCenterLon + dLon / 2;
+      actualBounds = [[minLat, minLon], [maxLat, maxLon]];
+    } else {
+      const origMetersY = Math.max(1, Math.abs(maxLat - minLat) * metersPerLat);
+      const origMetersX = Math.max(1, Math.abs(maxLon - minLon) * metersPerLon);
+      const aspectSel = origMetersX / origMetersY;
+      const aspectMax = maxTotalW / maxTotalH;
+
+      if (aspectSel >= aspectMax) {
+        effMapW = maxTotalW;
+        effMapH = Math.max(60, Math.round((effMapW / aspectSel) * 10) / 10);
+      } else {
+        effMapH = maxTotalH;
+        effMapW = Math.max(60, Math.round((effMapH * aspectSel) * 10) / 10);
+      }
+
+      // Si une sélection extrêmement allongée force effMapW ou effMapH à 60 mm, ajuster les bornes pour zéro déformation
+      const targetGroundX = Math.max(origMetersX, origMetersY * (effMapW / effMapH));
+      const targetGroundY = targetGroundX * (effMapH / effMapW);
+      const dLat = targetGroundY / metersPerLat;
+      const dLon = targetGroundX / metersPerLon;
+      minLat = origCenterLat - dLat / 2;
+      maxLat = origCenterLat + dLat / 2;
+      minLon = origCenterLon - dLon / 2;
+      maxLon = origCenterLon + dLon / 2;
+      actualBounds = [[minLat, minLon], [maxLat, maxLon]];
+      finalScale = Math.round((targetGroundY / (effMapH / 1000)) / 100) * 100;
+    }
+
+    const ignSheetInfo = (mapLayer === 'igntop25' || mapLayer === 'ign') ? this.getIgnSheetInfoForBounds(actualBounds) : null;
+
+    const pseudoHike = { bounds: actualBounds, points: [], tracks: [] };
+    if (options.tracks && options.tracks.length > 0) {
+      pseudoHike.tracks = options.tracks;
+      const t0 = options.tracks[0];
+      if (t0.points && t0.points.length > 0) {
+        pseudoHike.points = t0.points;
+        pseudoHike.startPoint = t0.startPoint || { lat: t0.points[0].lat, lon: t0.points[0].lon };
+        pseudoHike.endPoint = t0.endPoint || { lat: t0.points[t0.points.length - 1].lat, lon: t0.points[t0.points.length - 1].lon };
+        pseudoHike.isLoop = !!t0.isLoop;
+      }
+    } else if (options.hike) {
+      const srcHike = options.hike;
+      if (srcHike.tracks && srcHike.tracks.length > 0) pseudoHike.tracks = srcHike.tracks;
+      let pts = srcHike.points;
+      if ((!pts || pts.length === 0) && srcHike.rawGpx && typeof GPXParser !== 'undefined') {
+        try { pts = GPXParser.parse(srcHike.rawGpx, srcHike.filename || 'trace.gpx').points || []; } catch (e) { pts = []; }
+      }
+      if (pts && pts.length > 0) {
+        pseudoHike.points = pts;
+        pseudoHike.startPoint = srcHike.startPoint || { lat: pts[0].lat, lon: pts[0].lon };
+        pseudoHike.endPoint = srcHike.endPoint || { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon };
+        pseudoHike.isLoop = !!srcHike.isLoop;
+        if (!pseudoHike.tracks || pseudoHike.tracks.length === 0) {
+          pseudoHike.tracks = [{
+            name: srcHike.name || 'Trace GPX',
+            points: pts,
+            color: options.trackColor || '#1d4ed8',
+            distance: srcHike.distance || srcHike.distanceKm || null,
+            startPoint: pseudoHike.startPoint,
+            endPoint: pseudoHike.endPoint,
+            isLoop: pseudoHike.isLoop
+          }];
+        }
+      }
+    }
+
+    const dKmW = Math.abs(maxLon - minLon) * 111.139 * Math.cos((origCenterLat * Math.PI) / 180);
+    const dKmH = Math.abs(maxLat - minLat) * 111.139;
+    const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+    const renderOpts = Object.assign({}, options, {
+      bearings: options.bearings || ((typeof window !== 'undefined' && window.MapManagerInstance) ? window.MapManagerInstance.bearingMeasurements : [])
+    });
+
+    await this._renderA3SplitPages(doc, {
+      isHorizontalSplit,
+      sheetOrient,
+      tileMaxW,
+      tileMaxH,
+      maxTotalW,
+      maxTotalH,
+      overlapMm,
+      effMapW,
+      effMapH,
+      actualBounds,
+      finalScale,
+      pseudoHike,
+      mapLayer,
+      trackColor: options.trackColor || '#1d4ed8',
+      renderOpts,
+      ignSheetInfo,
+      showUtm,
+      showCoords,
+      centerLat: origCenterLat,
+      centerLon: origCenterLon,
+      drawHeaderFn: (pageIdx, halfLabel, pW) => {
+        const mx = isHorizontalSplit ? 12 : 16;
+        const cw = pW - mx * 2;
+        if (!isHorizontalSplit && pageIdx === 1) {
+          doc.setFont('helvetica', 'bold');
+          doc.setFontSize(7.5);
+          doc.setTextColor(15, 23, 42);
+          doc.text(`EXTRAIT A3 SUR 2xA4 — ${halfLabel} • ${title}`, mx, 5.2);
+          doc.setFont('helvetica', 'normal');
+          doc.setFontSize(6.5);
+          doc.setTextColor(100, 116, 139);
+          doc.text(`1:${this._fmtScaleInt(finalScale)} • Imprimer a 100%`, pW - mx, 5.2, { align: 'right' });
+          return;
+        }
+        const bH = isHorizontalSplit ? 10 : 8.5;
+        doc.setFillColor(15, 23, 42);
+        doc.rect(mx, 8, cw, bH, 'F');
+
+        try {
+          const logoImg = document.getElementById('app-logo-white') || document.getElementById('app-logo');
+          if (logoImg && logoImg.complete && logoImg.naturalWidth > 0) {
+            const asp = logoImg.naturalWidth / logoImg.naturalHeight;
+            const lh = bH - 2.5;
+            doc.addImage(logoImg, 'PNG', mx + 2.5, 9.25, Math.min(lh * asp, 40), lh);
+          }
+        } catch (e) {}
+
+        doc.setTextColor(255, 255, 255);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(isHorizontalSplit ? 9 : 8.2);
+        doc.text(`EXTRAIT A3 SUR 2xA4 — ${halfLabel}`, pW - mx - 3, 8 + bH * 0.45, { align: 'right' });
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(203, 213, 225);
+        doc.text(`Echelle ~ 1:${this._fmtScaleInt(finalScale)} • Recouvrement 2 cm • Edite le ${today}`, pW - mx - 3, 8 + bH * 0.82, { align: 'right' });
+
+        doc.setTextColor(15, 23, 42);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(isHorizontalSplit ? 10 : 9);
+        const tStr = doc.splitTextToSize(title, cw)[0];
+        doc.text(tStr, mx, 8 + bH + 4.2);
+
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(6.5);
+        doc.setTextColor(100, 116, 139);
+        doc.text(`Zone totale A3 : ${dKmW.toFixed(1)} km × ${dKmH.toFixed(1)} km • Centre ${origCenterLat.toFixed(4)}°, ${origCenterLon.toFixed(4)}° • Imprimer a 100%`, mx, 8 + bH + 7.6);
+      }
+    });
+
+    const totalPages = doc.internal.getNumberOfPages();
+    for (let p = 1; p <= totalPages; p++) {
+      doc.setPage(p);
+      const pw = doc.internal.pageSize.getWidth();
+      const ph = doc.internal.pageSize.getHeight();
+      const m = 14;
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(7.2);
+      doc.setTextColor(148, 163, 184);
+      doc.text(`${title} | Page ${p}/${totalPages}`, m, ph - 4.5);
+      doc.text(`A3 sur 2xA4 (${isHorizontalSplit ? 'Paysage' : 'Portrait'}) • Recouvrement 2 cm`, pw - m, ph - 4.5, { align: 'right' });
+    }
+
+    const safeTitle = (title || 'carte_extrait').replace(/[\\/:*?"<>|]/g, '_').substring(0, 40);
+    doc.save(`${safeTitle}_1-${finalScale}_A3_2xA4.pdf`);
+  }
+
 static async exportFichePDF(hike, options = {}) {
     const { jsPDF } = window.jspdf;
-    const format = (options.format || 'a4').toLowerCase(); // 'a4' or 'a3'
-    const orientation = (options.orientation || 'portrait').toLowerCase(); // 'portrait' or 'landscape'
+    const rawFormat = (options.format || 'a4').toLowerCase(); // 'a4', 'a3', or 'a3_2xa4'
     const includeMap = options.includeMap !== false;
+    if (rawFormat === 'a3_2xa4') {
+      if (includeMap) {
+        return await this._exportFicheA3On2xA4(hike, options);
+      }
+      options = Object.assign({}, options, { format: 'a4', orientation: 'portrait' });
+    }
+    const format = (options.format || 'a4').toLowerCase();
+    const orientation = (options.orientation || 'portrait').toLowerCase(); // 'portrait' or 'landscape'
     const mapLayer = options.mapLayer || 'igntop25';
     const includeProfile = options.includeProfile !== false;
     const includeNotes = options.includeNotes !== false;
@@ -815,6 +1663,9 @@ static async exportFichePDF(hike, options = {}) {
    * @param {Object} options - { title, format, orientation, mapLayer, showCoords }
    */
   static async exportMapAreaPDF(bounds, options = {}) {
+    if ((options.format || '').toLowerCase() === 'a3_2xa4') {
+      return await this._exportMapAreaA3On2xA4(bounds, options);
+    }
     const { jsPDF } = window.jspdf;
     const format = options.format || 'a4';
     const orientation = options.orientation || 'landscape';
@@ -977,7 +1828,7 @@ static async exportFichePDF(hike, options = {}) {
     const dKmWidth = (Math.abs(maxLon - minLon) * 111.139 * Math.cos((origCenterLat * Math.PI) / 180));
     const dKmHeight = (Math.abs(maxLat - minLat) * 111.139);
     const today = new Date().toLocaleDateString('fr-FR', { day: '2-digit', month: '2-digit', year: 'numeric' });
-    const areaSubtitle = 'Zone cadrée : ' + dKmWidth.toFixed(1) + ' km × ' + dKmHeight.toFixed(1) + ' km • Centre : Lat ' + origCenterLat.toFixed(4) + '°, Lon ' + origCenterLon.toFixed(4) + '° • Échelle ~ 1 : ' + finalScale.toLocaleString('fr-FR') + ' • ' + layerLabel + ' • Édité le ' + today;
+    const areaSubtitle = 'Zone cadrée : ' + dKmWidth.toFixed(1) + ' km × ' + dKmHeight.toFixed(1) + ' km • Centre : Lat ' + origCenterLat.toFixed(4) + '°, Lon ' + origCenterLon.toFixed(4) + '° • Échelle ~ 1 : ' + this._fmtScaleInt(finalScale) + ' • ' + layerLabel + ' • Édité le ' + today;
     doc.text(areaSubtitle, marginX, subY);
 
     // Détection de la (ou des) feuille(s) IGN TOP 25
@@ -1169,7 +2020,7 @@ static async exportFichePDF(hike, options = {}) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(isA3 ? 8.5 : 7.2);
     doc.setTextColor(15, 23, 42);
-    doc.text('ÉCHELLE VRAIE 1 : ' + finalScale.toLocaleString('fr-FR'), infoX, calibY - 0.8);
+    doc.text('ÉCHELLE VRAIE 1 : ' + this._fmtScaleInt(finalScale), infoX, calibY - 0.8);
 
     doc.setFont('helvetica', 'normal');
     doc.setFontSize(isA3 ? 6.2 : 5.2);
@@ -1772,7 +2623,10 @@ static async exportFichePDF(hike, options = {}) {
       }
     }
 
-    // Dessiner le tracé GPX avec contraste maximal absolu (mono-trace ou multi-traces 1 à 3 parcours)
+    // Dessiner le tracé GPX avec contraste et style personnalisable (couleur, épaisseur, opacité)
+    const widthScale = Math.max(0.4, Math.min(3.0, Number(options.trackWidthScale) || 1.0));
+    const opacityVal = Math.max(0.15, Math.min(1.0, (options.trackOpacity != null && !isNaN(Number(options.trackOpacity))) ? Number(options.trackOpacity) : 1.0));
+
     const tracksToDraw = (hike.tracks && hike.tracks.length > 0)
       ? hike.tracks
       : (hike.points && hike.points.length > 0 ? [{
@@ -1789,6 +2643,16 @@ static async exportFichePDF(hike, options = {}) {
       const isMultiTrack = tracksToDraw.length > 1;
       // Échelle proportionnelle maîtrisée (ne devient plus gigantesque en HD / A3)
       const trkScale = Math.max(0.85, Math.min(2.2, imgWidth / 1200));
+
+      // Calque temporaire pour appliquer l'opacité globale proprement (sans voir le halo à travers le trait)
+      let strokeCanvas = null;
+      let sCtx = ctx;
+      if (opacityVal < 0.99) {
+        strokeCanvas = document.createElement('canvas');
+        strokeCanvas.width = imgWidth;
+        strokeCanvas.height = imgHeight;
+        sCtx = strokeCanvas.getContext('2d');
+      }
 
       // Fonction utilitaire de décalage latéral perpendiculaire (en pixels canvas)
       // Permet de distinguer nettement 2 ou 3 traces qui se chevauchent sur un même sentier
@@ -1814,61 +2678,62 @@ static async exportFichePDF(hike, options = {}) {
       };
 
       const multiOffsets = tracksToDraw.length === 2
-        ? [-2.4 * trkScale, 2.4 * trkScale]
-        : (tracksToDraw.length >= 3 ? [-3.4 * trkScale, 0, 3.4 * trkScale] : [0]);
+        ? [-2.4 * trkScale * widthScale, 2.4 * trkScale * widthScale]
+        : (tracksToDraw.length >= 3 ? [-3.4 * trkScale * widthScale, 0, 3.4 * trkScale * widthScale] : [0]);
+
+      const markerInfos = [];
 
       tracksToDraw.forEach((trk, trkIdx) => {
         const pts = trk.points;
         if (!pts || pts.length === 0) return;
-        const curColor = trk.color || trackColor || '#1d4ed8';
+        const curColor = (!isMultiTrack && trackColor) ? trackColor : (trk.color || trackColor || '#1d4ed8');
+        markerInfos.push({ trk, trkIdx, pts, curColor });
 
-        // Épaisseurs fines et élégantes (style carte topo IGN) :
-        // - Mono-trace : lisible sans écraser les sentiers ni courbes de niveau
-        // - Multi-traces : rubans fins décalés côte à côte, sans grosse bordure noire
-        const outerW = isMultiTrack ? 0 : Math.max(5.0, 6.2 * trkScale);
-        const haloW = isMultiTrack ? Math.max(3.2, 4.0 * trkScale) : Math.max(3.8, 4.8 * trkScale);
-        const mainW = isMultiTrack ? Math.max(1.9, 2.4 * trkScale) : Math.max(2.4, 3.0 * trkScale);
+        // Épaisseurs personnalisables (style carte topo IGN) :
+        const outerW = isMultiTrack ? 0 : Math.max(2.6, 6.2 * trkScale * widthScale);
+        const haloW = isMultiTrack ? Math.max(2.0, 4.0 * trkScale * widthScale) : Math.max(2.2, 4.8 * trkScale * widthScale);
+        const mainW = isMultiTrack ? Math.max(1.2, 2.4 * trkScale * widthScale) : Math.max(1.4, 3.0 * trkScale * widthScale);
 
         const offsetPx = isMultiTrack ? (multiOffsets[trkIdx] || 0) : 0;
         const pixPts = buildOffsetPixels(pts, offsetPx);
 
         // 1. Ombre externe très discrète (mono-trace uniquement)
         if (outerW > 0) {
-          ctx.beginPath();
-          ctx.moveTo(pixPts[0].x, pixPts[0].y);
+          sCtx.beginPath();
+          sCtx.moveTo(pixPts[0].x, pixPts[0].y);
           for (let i = 1; i < pixPts.length; i++) {
-            ctx.lineTo(pixPts[i].x, pixPts[i].y);
+            sCtx.lineTo(pixPts[i].x, pixPts[i].y);
           }
-          ctx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
-          ctx.lineWidth = outerW;
-          ctx.lineCap = 'round';
-          ctx.lineJoin = 'round';
-          ctx.stroke();
+          sCtx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+          sCtx.lineWidth = outerW;
+          sCtx.lineCap = 'round';
+          sCtx.lineJoin = 'round';
+          sCtx.stroke();
         }
 
         // 2. Halo blanc fin protecteur (détache nettement chaque trace du fond IGN)
-        ctx.beginPath();
-        ctx.moveTo(pixPts[0].x, pixPts[0].y);
+        sCtx.beginPath();
+        sCtx.moveTo(pixPts[0].x, pixPts[0].y);
         for (let i = 1; i < pixPts.length; i++) {
-          ctx.lineTo(pixPts[i].x, pixPts[i].y);
+          sCtx.lineTo(pixPts[i].x, pixPts[i].y);
         }
-        ctx.strokeStyle = isMultiTrack ? 'rgba(255, 255, 255, 0.88)' : '#ffffff';
-        ctx.lineWidth = haloW;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.stroke();
+        sCtx.strokeStyle = isMultiTrack ? 'rgba(255, 255, 255, 0.88)' : '#ffffff';
+        sCtx.lineWidth = haloW;
+        sCtx.lineCap = 'round';
+        sCtx.lineJoin = 'round';
+        sCtx.stroke();
 
         // 3. Tracé principal fin et net avec sa propre couleur
-        ctx.beginPath();
-        ctx.moveTo(pixPts[0].x, pixPts[0].y);
+        sCtx.beginPath();
+        sCtx.moveTo(pixPts[0].x, pixPts[0].y);
         for (let i = 1; i < pixPts.length; i++) {
-          ctx.lineTo(pixPts[i].x, pixPts[i].y);
+          sCtx.lineTo(pixPts[i].x, pixPts[i].y);
         }
-        ctx.strokeStyle = curColor;
-        ctx.lineWidth = mainW;
-        ctx.lineCap = 'round';
-        ctx.lineJoin = 'round';
-        ctx.stroke();
+        sCtx.strokeStyle = curColor;
+        sCtx.lineWidth = mainW;
+        sCtx.lineCap = 'round';
+        sCtx.lineJoin = 'round';
+        sCtx.stroke();
 
         // 4. Chevrons directionnels proportionnés
         let accumulatedDist = 0;
@@ -1883,24 +2748,35 @@ static async exportFichePDF(hike, options = {}) {
             const angle = Math.atan2(p2.y - p1.y, p2.x - p1.x);
             const midX = (p1.x + p2.x) / 2;
             const midY = (p1.y + p2.y) / 2;
-            const chevScale = isMultiTrack ? 0.65 * trkScale : 0.8 * trkScale;
-            ctx.save();
-            ctx.translate(midX, midY);
-            ctx.rotate(angle);
-            ctx.beginPath();
-            ctx.moveTo(-3.6 * chevScale, -2.8 * chevScale);
-            ctx.lineTo(2.4 * chevScale, 0);
-            ctx.lineTo(-3.6 * chevScale, 2.8 * chevScale);
-            ctx.strokeStyle = '#ffffff';
-            ctx.lineWidth = Math.max(1.2, 1.6 * chevScale);
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.stroke();
-            ctx.restore();
+            const chevScale = (isMultiTrack ? 0.65 : 0.8) * trkScale * Math.max(0.75, Math.min(1.45, widthScale));
+            sCtx.save();
+            sCtx.translate(midX, midY);
+            sCtx.rotate(angle);
+            sCtx.beginPath();
+            sCtx.moveTo(-3.6 * chevScale, -2.8 * chevScale);
+            sCtx.lineTo(2.4 * chevScale, 0);
+            sCtx.lineTo(-3.6 * chevScale, 2.8 * chevScale);
+            sCtx.strokeStyle = '#ffffff';
+            sCtx.lineWidth = Math.max(1.2, 1.6 * chevScale);
+            sCtx.lineCap = 'round';
+            sCtx.lineJoin = 'round';
+            sCtx.stroke();
+            sCtx.restore();
           }
         }
+      });
 
-        // 5. Marqueur de départ
+      if (strokeCanvas) {
+        ctx.save();
+        ctx.globalAlpha = opacityVal;
+        ctx.drawImage(strokeCanvas, 0, 0);
+        ctx.restore();
+        strokeCanvas.width = 0;
+        strokeCanvas.height = 0;
+      }
+
+      // 5 & 6. Marqueurs Départ / Arrivée nets par-dessus la trace
+      markerInfos.forEach(({ trk, trkIdx, pts, curColor }) => {
         const sPt = trk.startPoint || { lat: pts[0].lat, lon: pts[0].lon };
         const startPix = latLonToPixel(sPt.lat, sPt.lon);
         const markerR = Math.max(8, Math.round(9 * trkScale));
@@ -1918,7 +2794,6 @@ static async exportFichePDF(hike, options = {}) {
         const startLabel = tracksToDraw.length > 1 ? `D${trkIdx + 1}` : 'D';
         ctx.fillText(startLabel, startPix.x, startPix.y + 0.5);
 
-        // 6. Marqueur d'arrivée (si hors boucle)
         if (!trk.isLoop && (trk.endPoint || pts.length > 1)) {
           const ePt = trk.endPoint || { lat: pts[pts.length - 1].lat, lon: pts[pts.length - 1].lon };
           const endPix = latLonToPixel(ePt.lat, ePt.lon);
@@ -1939,18 +2814,20 @@ static async exportFichePDF(hike, options = {}) {
       });
 
       // 7. Légende élégante en bas à gauche
+      const legendBottomPad = (options && Number.isFinite(options.canvasBottomOffsetPx)) ? options.canvasBottomOffsetPx : 0;
+      const legBaseY = imgHeight - legendBottomPad;
       if (tracksToDraw.length === 1) {
-        const finalTrackColor = tracksToDraw[0].color || trackColor || '#1d4ed8';
+        const finalTrackColor = trackColor || tracksToDraw[0].color || '#1d4ed8';
         ctx.fillStyle = 'rgba(15, 23, 42, 0.88)';
         if (ctx.roundRect) {
-          ctx.roundRect(10, imgHeight - 30, 260, 22, 5);
+          ctx.roundRect(10, legBaseY - 30, 260, 22, 5);
         } else {
-          ctx.rect(10, imgHeight - 30, 260, 22);
+          ctx.rect(10, legBaseY - 30, 260, 22);
         }
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(22, imgHeight - 19, 5, 0, Math.PI * 2);
+        ctx.arc(22, legBaseY - 19, 5, 0, Math.PI * 2);
         ctx.fillStyle = '#10b981';
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
@@ -1958,44 +2835,48 @@ static async exportFichePDF(hike, options = {}) {
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.arc(92, imgHeight - 19, 5, 0, Math.PI * 2);
+        ctx.arc(92, legBaseY - 19, 5, 0, Math.PI * 2);
         ctx.fillStyle = '#ef4444';
         ctx.fill();
         ctx.strokeStyle = '#ffffff';
         ctx.lineWidth = 1.2;
         ctx.stroke();
 
+        ctx.save();
+        ctx.globalAlpha = opacityVal;
+        const swatchH = Math.max(2, Math.min(5.5, 3 * widthScale));
         ctx.beginPath();
-        ctx.moveTo(160, imgHeight - 19);
-        ctx.lineTo(182, imgHeight - 19);
+        ctx.moveTo(160, legBaseY - 19);
+        ctx.lineTo(182, legBaseY - 19);
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 5;
+        ctx.lineWidth = swatchH + 2;
         ctx.lineCap = 'round';
         ctx.stroke();
 
         ctx.beginPath();
-        ctx.moveTo(160, imgHeight - 19);
-        ctx.lineTo(182, imgHeight - 19);
+        ctx.moveTo(160, legBaseY - 19);
+        ctx.lineTo(182, legBaseY - 19);
         ctx.strokeStyle = finalTrackColor;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = swatchH;
         ctx.lineCap = 'round';
         ctx.stroke();
+        ctx.restore();
 
         ctx.fillStyle = '#ffffff';
         ctx.font = 'bold 10px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
         ctx.textAlign = 'left';
         ctx.textBaseline = 'alphabetic';
-        ctx.fillText("Départ", 32, imgHeight - 16);
-        ctx.fillText("Arrivée", 102, imgHeight - 16);
-        ctx.fillText("Tracé GPX", 190, imgHeight - 16);
+        ctx.fillText("Départ", 32, legBaseY - 16);
+        ctx.fillText("Arrivée", 102, legBaseY - 16);
+        ctx.fillText("Tracé GPX", 190, legBaseY - 16);
       } else {
         // Multi-traces : cartouche de légende multi-parcours
         const badgeWidth = Math.min(imgWidth - 20, tracksToDraw.length * 190 + 20);
         ctx.fillStyle = 'rgba(15, 23, 42, 0.90)';
         if (ctx.roundRect) {
-          ctx.roundRect(10, imgHeight - 30, badgeWidth, 22, 5);
+          ctx.roundRect(10, legBaseY - 30, badgeWidth, 22, 5);
         } else {
-          ctx.rect(10, imgHeight - 30, badgeWidth, 22);
+          ctx.rect(10, legBaseY - 30, badgeWidth, 22);
         }
         ctx.fill();
 
@@ -2004,7 +2885,7 @@ static async exportFichePDF(hike, options = {}) {
           const trkColor = trk.color || '#1d4ed8';
           // Pastille départ
           ctx.beginPath();
-          ctx.arc(curX, imgHeight - 19, 5, 0, Math.PI * 2);
+          ctx.arc(curX, legBaseY - 19, 5, 0, Math.PI * 2);
           ctx.fillStyle = trkColor;
           ctx.fill();
           ctx.strokeStyle = '#ffffff';
@@ -2014,20 +2895,20 @@ static async exportFichePDF(hike, options = {}) {
           ctx.font = 'bold 7px sans-serif';
           ctx.textAlign = 'center';
           ctx.textBaseline = 'middle';
-          ctx.fillText(`D${idx + 1}`, curX, imgHeight - 18.5);
+          ctx.fillText(`D${idx + 1}`, curX, legBaseY - 18.5);
 
           // Trait de couleur
           ctx.beginPath();
-          ctx.moveTo(curX + 9, imgHeight - 19);
-          ctx.lineTo(curX + 25, imgHeight - 19);
+          ctx.moveTo(curX + 9, legBaseY - 19);
+          ctx.lineTo(curX + 25, legBaseY - 19);
           ctx.strokeStyle = '#ffffff';
           ctx.lineWidth = 4;
           ctx.lineCap = 'round';
           ctx.stroke();
 
           ctx.beginPath();
-          ctx.moveTo(curX + 9, imgHeight - 19);
-          ctx.lineTo(curX + 25, imgHeight - 19);
+          ctx.moveTo(curX + 9, legBaseY - 19);
+          ctx.lineTo(curX + 25, legBaseY - 19);
           ctx.strokeStyle = trkColor;
           ctx.lineWidth = 2.5;
           ctx.lineCap = 'round';
@@ -2042,7 +2923,7 @@ static async exportFichePDF(hike, options = {}) {
           ctx.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
           ctx.textAlign = 'left';
           ctx.textBaseline = 'alphabetic';
-          ctx.fillText(nameStr, curX + 30, imgHeight - 16);
+          ctx.fillText(nameStr, curX + 30, legBaseY - 16);
 
           curX += 185;
         });
@@ -2050,26 +2931,28 @@ static async exportFichePDF(hike, options = {}) {
     }
 
     // 6. Mention de copyright & Échelle cartographique en bas à droite
-    const metersPerPixel = (40075016.686 * Math.cos((centerLat * Math.PI) / 180)) / (256 * Math.pow(2, zoom));
-    const numericScale = Math.round(metersPerPixel * 3779.5275);
-    let scaleBadgeText = `Échelle ~ 1 : ${numericScale.toLocaleString('fr-FR')}`;
-    if (numericScale >= 21000 && numericScale <= 29000) {
-      scaleBadgeText = `Échelle 1 : 25 000 (TOP 25)`;
-    }
-    const fullAttribution = `${scaleBadgeText} • ${attributionText}`;
+    if (!(options && options.hideCanvasAttribution)) {
+      const metersPerPixel = (40075016.686 * Math.cos((centerLat * Math.PI) / 180)) / (256 * Math.pow(2, zoom));
+      const numericScale = Math.round(metersPerPixel * 3779.5275);
+      let scaleBadgeText = `Échelle ~ 1 : ${this._fmtScaleInt(numericScale)}`;
+      if (numericScale >= 21000 && numericScale <= 29000) {
+        scaleBadgeText = `Échelle 1 : 25 000 (TOP 25)`;
+      }
+      const fullAttribution = `${scaleBadgeText} • ${attributionText}`;
 
-    ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
-    const textWidth = ctx.measureText(fullAttribution).width;
-    if (ctx.roundRect) {
-      ctx.roundRect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16, 3);
-    } else {
-      ctx.rect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16);
-    }
-    ctx.fill();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.75)';
+      ctx.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+      const textWidth = ctx.measureText(fullAttribution).width;
+      if (ctx.roundRect) {
+        ctx.roundRect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16, 3);
+      } else {
+        ctx.rect(imgWidth - textWidth - 22, imgHeight - 22, textWidth + 16, 16);
+      }
+      ctx.fill();
 
-    ctx.fillStyle = '#f8fafc';
-    ctx.font = 'bold 9px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
-    ctx.fillText(fullAttribution, imgWidth - textWidth - 14, imgHeight - 10);
+      ctx.fillStyle = '#f8fafc';
+      ctx.fillText(fullAttribution, imgWidth - textWidth - 14, imgHeight - 10);
+    }
 
     
     // =========================================================================
@@ -2203,6 +3086,7 @@ static async exportFichePDF(hike, options = {}) {
 
     return {
       imgData: canvas.toDataURL('image/jpeg', 0.96),
+      canvas: (options && options.returnCanvas) ? canvas : null,
       zoom,
       centerTileX,
       centerTileY,

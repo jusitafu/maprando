@@ -3618,6 +3618,72 @@ class AppController {
     }
   }
 
+  bindTrackStyleControls(prefix) {
+    const colorSel = document.getElementById(`${prefix}-color`);
+    const colorPicker = document.getElementById(`${prefix}-color-picker`);
+    const widthEl = document.getElementById(`${prefix}-width`);
+    const widthValEl = document.getElementById(`${prefix}-width-val`);
+    const opacityEl = document.getElementById(`${prefix}-opacity`);
+    const opacityValEl = document.getElementById(`${prefix}-opacity-val`);
+    const previewEl = document.getElementById(`${prefix}-preview-line`);
+
+    const formatWidthLabel = (w) => {
+      const numStr = w.toFixed(1).replace('.', ',');
+      if (w < 0.75) return `Très fine (${numStr}×)`;
+      if (w < 0.95) return `Fine (${numStr}×)`;
+      if (w <= 1.15) return `Normale (${numStr}×)`;
+      if (w <= 1.6) return `Épaisse (${numStr}×)`;
+      return `Très épaisse (${numStr}×)`;
+    };
+
+    const syncUi = () => {
+      const col = (colorPicker && colorPicker.value) || (colorSel && colorSel.value) || '#1d4ed8';
+      const wScale = widthEl ? (parseFloat(widthEl.value) || 1.0) : 1.0;
+      const opPct = opacityEl ? (parseInt(opacityEl.value, 10) || 100) : 100;
+      if (widthValEl) widthValEl.textContent = formatWidthLabel(wScale);
+      if (opacityValEl) opacityValEl.textContent = `${opPct} %`;
+      if (previewEl) {
+        previewEl.style.backgroundColor = col;
+        previewEl.style.height = `${Math.max(2, Math.round(4 * wScale))}px`;
+        previewEl.style.opacity = String(opPct / 100);
+      }
+    };
+
+    if (colorSel) {
+      colorSel.onchange = () => {
+        if (colorSel.value && colorSel.value !== '__custom__' && colorPicker) {
+          colorPicker.value = colorSel.value;
+        }
+        syncUi();
+      };
+    }
+    if (colorPicker) {
+      colorPicker.oninput = () => {
+        const hex = (colorPicker.value || '#1d4ed8').toLowerCase();
+        if (colorSel) {
+          const match = Array.from(colorSel.options).find(o => (o.value || '').toLowerCase() === hex);
+          if (match) {
+            colorSel.value = match.value;
+          } else {
+            let customOpt = colorSel.querySelector('option[value="__custom__"]');
+            if (!customOpt) {
+              customOpt = document.createElement('option');
+              customOpt.value = '__custom__';
+              colorSel.appendChild(customOpt);
+            }
+            customOpt.textContent = `🎨 Couleur personnalisée (${hex})`;
+            colorSel.value = '__custom__';
+          }
+        }
+        syncUi();
+      };
+    }
+    if (widthEl) widthEl.oninput = syncUi;
+    if (opacityEl) opacityEl.oninput = syncUi;
+
+    syncUi();
+  }
+
   // =========================================================================
   // MAP AREA PRINT MODAL (2-CLICK RECTANGLE EXTRACTION)
   // =========================================================================
@@ -3732,6 +3798,8 @@ class AppController {
       layerSelect.value = window.MapManagerInstance.getCurrentBaseLayerKey();
     }
 
+    this.bindTrackStyleControls('map-area-track');
+
     // Gestion de l'échelle vraie physique (1/XXXXXX)
     const formatEl = document.getElementById('map-area-format');
     const orientEl = document.getElementById('map-area-orientation');
@@ -3747,34 +3815,50 @@ class AppController {
       const mode = scaleModeEl ? scaleModeEl.value : 'fit';
       const denom = parseInt(scaleDenomEl ? scaleDenomEl.value : '25000', 10) || 25000;
 
-      const pageDims = {
-        a4: { w: 297, h: 210 },
-        a3: { w: 420, h: 297 }
-      };
-      const dims = pageDims[fmt] || pageDims.a4;
-      const sheetW = ori === 'landscape' ? Math.max(dims.w, dims.h) : Math.min(dims.w, dims.h);
-      const sheetH = ori === 'landscape' ? Math.min(dims.w, dims.h) : Math.max(dims.w, dims.h);
-
-      const marginX = 12;
-      const marginY = 12;
-      const topBannerH = 14;
-      const botLegendH = 12;
-      const mapBoxW_mm = sheetW - (2 * marginX);
-      const mapBoxH_mm = sheetH - marginY - topBannerH - botLegendH - marginY;
+      let mapBoxW_mm, mapBoxH_mm, fmtDisplay;
+      if (fmt === 'a3_2xa4') {
+        if (ori === 'landscape') {
+          mapBoxW_mm = 352;
+          mapBoxH_mm = 241;
+          fmtDisplay = 'A3 sur 2 × A4 Portrait (recouvrement 2 cm)';
+        } else {
+          mapBoxW_mm = 265;
+          mapBoxH_mm = 312;
+          fmtDisplay = 'A3 sur 2 × A4 Paysage (recouvrement 2 cm)';
+        }
+      } else {
+        const pageDims = {
+          a4: { w: 297, h: 210 },
+          a3: { w: 420, h: 297 }
+        };
+        const dims = pageDims[fmt] || pageDims.a4;
+        const sheetW = ori === 'landscape' ? Math.max(dims.w, dims.h) : Math.min(dims.w, dims.h);
+        const sheetH = ori === 'landscape' ? Math.min(dims.w, dims.h) : Math.max(dims.w, dims.h);
+        const marginX = 12;
+        const marginY = 12;
+        const topBannerH = 14;
+        const botLegendH = 12;
+        mapBoxW_mm = sheetW - (2 * marginX);
+        mapBoxH_mm = sheetH - marginY - topBannerH - botLegendH - marginY;
+        fmtDisplay = `la feuille ${fmt.toUpperCase()}`;
+      }
 
       if (scaleInputBox) scaleInputBox.style.display = (mode === 'custom') ? 'block' : 'none';
       if (scalePresetsBox) scalePresetsBox.style.display = (mode === 'custom') ? 'flex' : 'none';
 
       if (scalePreviewEl) {
         if (mode === 'fit') {
-          scalePreviewEl.innerHTML = `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de la feuille ${fmt.toUpperCase()}.`;
+          scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
+            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong> avec repères de collage.`
+            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
           const mapBoxH_m = (mapBoxH_mm / 1000) * denom;
           const mapBoxW_km = mapBoxW_m / 1000;
           const mapBoxH_km = mapBoxH_m / 1000;
           const denomFmt = denom.toLocaleString('fr-FR');
-          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${fmt.toUpperCase()} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
+          const prefixFmt = fmt === 'a3_2xa4' ? fmtDisplay : fmt.toUpperCase();
+          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
         }
       }
     };
@@ -3827,8 +3911,14 @@ class AppController {
     const title = titleEl && titleEl.value.trim() ? titleEl.value.trim() : 'EXTRAIT DE CARTE TOPOGRAPHIQUE';
     const showCoordsEl = document.getElementById('map-area-opt-coords');
     const showCoords = showCoordsEl ? showCoordsEl.checked : true;
+    const trackColorPickerEl = document.getElementById('map-area-track-color-picker');
     const trackColorEl = document.getElementById('map-area-track-color');
-    const trackColor = trackColorEl ? trackColorEl.value : '#1d4ed8';
+    const trackColor = (trackColorPickerEl && trackColorPickerEl.value)
+      || (trackColorEl && trackColorEl.value !== '__custom__' ? trackColorEl.value : '#1d4ed8');
+    const trackWidthEl = document.getElementById('map-area-track-width');
+    const trackWidthScale = trackWidthEl ? (parseFloat(trackWidthEl.value) || 1.0) : 1.0;
+    const trackOpacityEl = document.getElementById('map-area-track-opacity');
+    const trackOpacity = (trackOpacityEl ? (parseInt(trackOpacityEl.value, 10) || 100) : 100) / 100;
 
     // Récupérer le tracé ou multi-tracés choisis dans le sélecteur GPX
     const gpxSelect = document.getElementById('map-area-gpx-select');
@@ -3881,6 +3971,8 @@ class AppController {
         scaleMode: scaleMode,
         scaleDenom: scaleDenom,
         trackColor: trackColor,
+        trackWidthScale: trackWidthScale,
+        trackOpacity: trackOpacity,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -3891,7 +3983,8 @@ class AppController {
       } else if (hikeForTrack) {
         trackNotice = ` avec tracé « ${hikeForTrack.name} »`;
       }
-      this.showToast(`Extrait de carte (${format.toUpperCase()} ${orientation === 'landscape' ? 'Paysage' : 'Portrait'})${trackNotice} téléchargé !`, "success");
+      const fmtToastLabel = format === 'a3_2xa4' ? 'A3 sur 2×A4' : format.toUpperCase();
+      this.showToast(`Extrait de carte (${fmtToastLabel} ${orientation === 'landscape' ? 'Paysage' : 'Portrait'})${trackNotice} téléchargé !`, "success");
     } catch (err) {
       console.error("Erreur export carte zone :", err);
       this.showToast("Erreur lors de la génération de la carte PDF", "error");
@@ -6632,6 +6725,72 @@ class AppController {
     }
   }
 
+  bindTrackStyleControls(prefix) {
+    const colorSel = document.getElementById(`${prefix}-color`);
+    const colorPicker = document.getElementById(`${prefix}-color-picker`);
+    const widthEl = document.getElementById(`${prefix}-width`);
+    const widthValEl = document.getElementById(`${prefix}-width-val`);
+    const opacityEl = document.getElementById(`${prefix}-opacity`);
+    const opacityValEl = document.getElementById(`${prefix}-opacity-val`);
+    const previewEl = document.getElementById(`${prefix}-preview-line`);
+
+    const formatWidthLabel = (w) => {
+      const numStr = w.toFixed(1).replace('.', ',');
+      if (w < 0.75) return `Très fine (${numStr}×)`;
+      if (w < 0.95) return `Fine (${numStr}×)`;
+      if (w <= 1.15) return `Normale (${numStr}×)`;
+      if (w <= 1.6) return `Épaisse (${numStr}×)`;
+      return `Très épaisse (${numStr}×)`;
+    };
+
+    const syncUi = () => {
+      const col = (colorPicker && colorPicker.value) || (colorSel && colorSel.value) || '#1d4ed8';
+      const wScale = widthEl ? (parseFloat(widthEl.value) || 1.0) : 1.0;
+      const opPct = opacityEl ? (parseInt(opacityEl.value, 10) || 100) : 100;
+      if (widthValEl) widthValEl.textContent = formatWidthLabel(wScale);
+      if (opacityValEl) opacityValEl.textContent = `${opPct} %`;
+      if (previewEl) {
+        previewEl.style.backgroundColor = col;
+        previewEl.style.height = `${Math.max(2, Math.round(4 * wScale))}px`;
+        previewEl.style.opacity = String(opPct / 100);
+      }
+    };
+
+    if (colorSel) {
+      colorSel.onchange = () => {
+        if (colorSel.value && colorSel.value !== '__custom__' && colorPicker) {
+          colorPicker.value = colorSel.value;
+        }
+        syncUi();
+      };
+    }
+    if (colorPicker) {
+      colorPicker.oninput = () => {
+        const hex = (colorPicker.value || '#1d4ed8').toLowerCase();
+        if (colorSel) {
+          const match = Array.from(colorSel.options).find(o => (o.value || '').toLowerCase() === hex);
+          if (match) {
+            colorSel.value = match.value;
+          } else {
+            let customOpt = colorSel.querySelector('option[value="__custom__"]');
+            if (!customOpt) {
+              customOpt = document.createElement('option');
+              customOpt.value = '__custom__';
+              colorSel.appendChild(customOpt);
+            }
+            customOpt.textContent = `🎨 Couleur personnalisée (${hex})`;
+            colorSel.value = '__custom__';
+          }
+        }
+        syncUi();
+      };
+    }
+    if (widthEl) widthEl.oninput = syncUi;
+    if (opacityEl) opacityEl.oninput = syncUi;
+
+    syncUi();
+  }
+
   // =========================================================================
   // MAP AREA PRINT MODAL (2-CLICK RECTANGLE EXTRACTION)
   // =========================================================================
@@ -6746,6 +6905,8 @@ class AppController {
       layerSelect.value = window.MapManagerInstance.getCurrentBaseLayerKey();
     }
 
+    this.bindTrackStyleControls('map-area-track');
+
     // Gestion de l'échelle vraie physique (1/XXXXXX)
     const formatEl = document.getElementById('map-area-format');
     const orientEl = document.getElementById('map-area-orientation');
@@ -6761,34 +6922,50 @@ class AppController {
       const mode = scaleModeEl ? scaleModeEl.value : 'fit';
       const denom = parseInt(scaleDenomEl ? scaleDenomEl.value : '25000', 10) || 25000;
 
-      const pageDims = {
-        a4: { w: 297, h: 210 },
-        a3: { w: 420, h: 297 }
-      };
-      const dims = pageDims[fmt] || pageDims.a4;
-      const sheetW = ori === 'landscape' ? Math.max(dims.w, dims.h) : Math.min(dims.w, dims.h);
-      const sheetH = ori === 'landscape' ? Math.min(dims.w, dims.h) : Math.max(dims.w, dims.h);
-
-      const marginX = 12;
-      const marginY = 12;
-      const topBannerH = 14;
-      const botLegendH = 12;
-      const mapBoxW_mm = sheetW - (2 * marginX);
-      const mapBoxH_mm = sheetH - marginY - topBannerH - botLegendH - marginY;
+      let mapBoxW_mm, mapBoxH_mm, fmtDisplay;
+      if (fmt === 'a3_2xa4') {
+        if (ori === 'landscape') {
+          mapBoxW_mm = 352;
+          mapBoxH_mm = 241;
+          fmtDisplay = 'A3 sur 2 × A4 Portrait (recouvrement 2 cm)';
+        } else {
+          mapBoxW_mm = 265;
+          mapBoxH_mm = 312;
+          fmtDisplay = 'A3 sur 2 × A4 Paysage (recouvrement 2 cm)';
+        }
+      } else {
+        const pageDims = {
+          a4: { w: 297, h: 210 },
+          a3: { w: 420, h: 297 }
+        };
+        const dims = pageDims[fmt] || pageDims.a4;
+        const sheetW = ori === 'landscape' ? Math.max(dims.w, dims.h) : Math.min(dims.w, dims.h);
+        const sheetH = ori === 'landscape' ? Math.min(dims.w, dims.h) : Math.max(dims.w, dims.h);
+        const marginX = 12;
+        const marginY = 12;
+        const topBannerH = 14;
+        const botLegendH = 12;
+        mapBoxW_mm = sheetW - (2 * marginX);
+        mapBoxH_mm = sheetH - marginY - topBannerH - botLegendH - marginY;
+        fmtDisplay = `la feuille ${fmt.toUpperCase()}`;
+      }
 
       if (scaleInputBox) scaleInputBox.style.display = (mode === 'custom') ? 'block' : 'none';
       if (scalePresetsBox) scalePresetsBox.style.display = (mode === 'custom') ? 'flex' : 'none';
 
       if (scalePreviewEl) {
         if (mode === 'fit') {
-          scalePreviewEl.innerHTML = `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de la feuille ${fmt.toUpperCase()}.`;
+          scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
+            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong> avec repères de collage.`
+            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
           const mapBoxH_m = (mapBoxH_mm / 1000) * denom;
           const mapBoxW_km = mapBoxW_m / 1000;
           const mapBoxH_km = mapBoxH_m / 1000;
           const denomFmt = denom.toLocaleString('fr-FR');
-          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${fmt.toUpperCase()} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
+          const prefixFmt = fmt === 'a3_2xa4' ? fmtDisplay : fmt.toUpperCase();
+          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
         }
       }
     };
@@ -6841,8 +7018,14 @@ class AppController {
     const title = titleEl && titleEl.value.trim() ? titleEl.value.trim() : 'EXTRAIT DE CARTE TOPOGRAPHIQUE';
     const showCoordsEl = document.getElementById('map-area-opt-coords');
     const showCoords = showCoordsEl ? showCoordsEl.checked : true;
+    const trackColorPickerEl = document.getElementById('map-area-track-color-picker');
     const trackColorEl = document.getElementById('map-area-track-color');
-    const trackColor = trackColorEl ? trackColorEl.value : '#1d4ed8';
+    const trackColor = (trackColorPickerEl && trackColorPickerEl.value)
+      || (trackColorEl && trackColorEl.value !== '__custom__' ? trackColorEl.value : '#1d4ed8');
+    const trackWidthEl = document.getElementById('map-area-track-width');
+    const trackWidthScale = trackWidthEl ? (parseFloat(trackWidthEl.value) || 1.0) : 1.0;
+    const trackOpacityEl = document.getElementById('map-area-track-opacity');
+    const trackOpacity = (trackOpacityEl ? (parseInt(trackOpacityEl.value, 10) || 100) : 100) / 100;
 
     // Récupérer le tracé ou multi-tracés choisis dans le sélecteur GPX
     const gpxSelect = document.getElementById('map-area-gpx-select');
@@ -6895,6 +7078,8 @@ class AppController {
         scaleMode: scaleMode,
         scaleDenom: scaleDenom,
         trackColor: trackColor,
+        trackWidthScale: trackWidthScale,
+        trackOpacity: trackOpacity,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -6905,7 +7090,8 @@ class AppController {
       } else if (hikeForTrack) {
         trackNotice = ` avec tracé « ${hikeForTrack.name} »`;
       }
-      this.showToast(`Extrait de carte (${format.toUpperCase()} ${orientation === 'landscape' ? 'Paysage' : 'Portrait'})${trackNotice} téléchargé !`, "success");
+      const fmtToastLabel = format === 'a3_2xa4' ? 'A3 sur 2×A4' : format.toUpperCase();
+      this.showToast(`Extrait de carte (${fmtToastLabel} ${orientation === 'landscape' ? 'Paysage' : 'Portrait'})${trackNotice} téléchargé !`, "success");
     } catch (err) {
       console.error("Erreur export carte zone :", err);
       this.showToast("Erreur lors de la génération de la carte PDF", "error");
@@ -9646,6 +9832,72 @@ class AppController {
     }
   }
 
+  bindTrackStyleControls(prefix) {
+    const colorSel = document.getElementById(`${prefix}-color`);
+    const colorPicker = document.getElementById(`${prefix}-color-picker`);
+    const widthEl = document.getElementById(`${prefix}-width`);
+    const widthValEl = document.getElementById(`${prefix}-width-val`);
+    const opacityEl = document.getElementById(`${prefix}-opacity`);
+    const opacityValEl = document.getElementById(`${prefix}-opacity-val`);
+    const previewEl = document.getElementById(`${prefix}-preview-line`);
+
+    const formatWidthLabel = (w) => {
+      const numStr = w.toFixed(1).replace('.', ',');
+      if (w < 0.75) return `Très fine (${numStr}×)`;
+      if (w < 0.95) return `Fine (${numStr}×)`;
+      if (w <= 1.15) return `Normale (${numStr}×)`;
+      if (w <= 1.6) return `Épaisse (${numStr}×)`;
+      return `Très épaisse (${numStr}×)`;
+    };
+
+    const syncUi = () => {
+      const col = (colorPicker && colorPicker.value) || (colorSel && colorSel.value) || '#1d4ed8';
+      const wScale = widthEl ? (parseFloat(widthEl.value) || 1.0) : 1.0;
+      const opPct = opacityEl ? (parseInt(opacityEl.value, 10) || 100) : 100;
+      if (widthValEl) widthValEl.textContent = formatWidthLabel(wScale);
+      if (opacityValEl) opacityValEl.textContent = `${opPct} %`;
+      if (previewEl) {
+        previewEl.style.backgroundColor = col;
+        previewEl.style.height = `${Math.max(2, Math.round(4 * wScale))}px`;
+        previewEl.style.opacity = String(opPct / 100);
+      }
+    };
+
+    if (colorSel) {
+      colorSel.onchange = () => {
+        if (colorSel.value && colorSel.value !== '__custom__' && colorPicker) {
+          colorPicker.value = colorSel.value;
+        }
+        syncUi();
+      };
+    }
+    if (colorPicker) {
+      colorPicker.oninput = () => {
+        const hex = (colorPicker.value || '#1d4ed8').toLowerCase();
+        if (colorSel) {
+          const match = Array.from(colorSel.options).find(o => (o.value || '').toLowerCase() === hex);
+          if (match) {
+            colorSel.value = match.value;
+          } else {
+            let customOpt = colorSel.querySelector('option[value="__custom__"]');
+            if (!customOpt) {
+              customOpt = document.createElement('option');
+              customOpt.value = '__custom__';
+              colorSel.appendChild(customOpt);
+            }
+            customOpt.textContent = `🎨 Couleur personnalisée (${hex})`;
+            colorSel.value = '__custom__';
+          }
+        }
+        syncUi();
+      };
+    }
+    if (widthEl) widthEl.oninput = syncUi;
+    if (opacityEl) opacityEl.oninput = syncUi;
+
+    syncUi();
+  }
+
   // =========================================================================
   // MAP AREA PRINT MODAL (2-CLICK RECTANGLE EXTRACTION)
   // =========================================================================
@@ -9760,6 +10012,8 @@ class AppController {
       layerSelect.value = window.MapManagerInstance.getCurrentBaseLayerKey();
     }
 
+    this.bindTrackStyleControls('map-area-track');
+
     // Gestion de l'échelle vraie physique (1/XXXXXX)
     const formatEl = document.getElementById('map-area-format');
     const orientEl = document.getElementById('map-area-orientation');
@@ -9775,34 +10029,50 @@ class AppController {
       const mode = scaleModeEl ? scaleModeEl.value : 'fit';
       const denom = parseInt(scaleDenomEl ? scaleDenomEl.value : '25000', 10) || 25000;
 
-      const pageDims = {
-        a4: { w: 297, h: 210 },
-        a3: { w: 420, h: 297 }
-      };
-      const dims = pageDims[fmt] || pageDims.a4;
-      const sheetW = ori === 'landscape' ? Math.max(dims.w, dims.h) : Math.min(dims.w, dims.h);
-      const sheetH = ori === 'landscape' ? Math.min(dims.w, dims.h) : Math.max(dims.w, dims.h);
-
-      const marginX = 12;
-      const marginY = 12;
-      const topBannerH = 14;
-      const botLegendH = 12;
-      const mapBoxW_mm = sheetW - (2 * marginX);
-      const mapBoxH_mm = sheetH - marginY - topBannerH - botLegendH - marginY;
+      let mapBoxW_mm, mapBoxH_mm, fmtDisplay;
+      if (fmt === 'a3_2xa4') {
+        if (ori === 'landscape') {
+          mapBoxW_mm = 352;
+          mapBoxH_mm = 241;
+          fmtDisplay = 'A3 sur 2 × A4 Portrait (recouvrement 2 cm)';
+        } else {
+          mapBoxW_mm = 265;
+          mapBoxH_mm = 312;
+          fmtDisplay = 'A3 sur 2 × A4 Paysage (recouvrement 2 cm)';
+        }
+      } else {
+        const pageDims = {
+          a4: { w: 297, h: 210 },
+          a3: { w: 420, h: 297 }
+        };
+        const dims = pageDims[fmt] || pageDims.a4;
+        const sheetW = ori === 'landscape' ? Math.max(dims.w, dims.h) : Math.min(dims.w, dims.h);
+        const sheetH = ori === 'landscape' ? Math.min(dims.w, dims.h) : Math.max(dims.w, dims.h);
+        const marginX = 12;
+        const marginY = 12;
+        const topBannerH = 14;
+        const botLegendH = 12;
+        mapBoxW_mm = sheetW - (2 * marginX);
+        mapBoxH_mm = sheetH - marginY - topBannerH - botLegendH - marginY;
+        fmtDisplay = `la feuille ${fmt.toUpperCase()}`;
+      }
 
       if (scaleInputBox) scaleInputBox.style.display = (mode === 'custom') ? 'block' : 'none';
       if (scalePresetsBox) scalePresetsBox.style.display = (mode === 'custom') ? 'flex' : 'none';
 
       if (scalePreviewEl) {
         if (mode === 'fit') {
-          scalePreviewEl.innerHTML = `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de la feuille ${fmt.toUpperCase()}.`;
+          scalePreviewEl.innerHTML = (fmt === 'a3_2xa4')
+            ? `Mode <strong>Cadrage exact</strong> : la zone (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) sera répartie en <strong>${fmtDisplay}</strong> avec repères de collage.`
+            : `Mode <strong>Cadrage exact</strong> : la zone sélectionnée (~${dKmWidth.toFixed(1)} × ${dKmHeight.toFixed(1)} km) occupera 100% de ${fmtDisplay}.`;
         } else {
           const mapBoxW_m = (mapBoxW_mm / 1000) * denom;
           const mapBoxH_m = (mapBoxH_mm / 1000) * denom;
           const mapBoxW_km = mapBoxW_m / 1000;
           const mapBoxH_km = mapBoxH_m / 1000;
           const denomFmt = denom.toLocaleString('fr-FR');
-          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${fmt.toUpperCase()} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
+          const prefixFmt = fmt === 'a3_2xa4' ? fmtDisplay : fmt.toUpperCase();
+          scalePreviewEl.innerHTML = `Échelle <strong>1 : ${denomFmt}</strong> sur ${prefixFmt} (${mapBoxW_mm} × ${Math.round(mapBoxH_mm)} mm utiles) : cadre de <strong>~${mapBoxW_km.toFixed(2)} km × ${mapBoxH_km.toFixed(2)} km</strong> centré sur votre sélection (1 cm papier = ${denom < 100000 ? Math.round(denom / 100) + ' m' : (denom / 100000).toFixed(1) + ' km'} terrain).`;
         }
       }
     };
@@ -9855,8 +10125,14 @@ class AppController {
     const title = titleEl && titleEl.value.trim() ? titleEl.value.trim() : 'EXTRAIT DE CARTE TOPOGRAPHIQUE';
     const showCoordsEl = document.getElementById('map-area-opt-coords');
     const showCoords = showCoordsEl ? showCoordsEl.checked : true;
+    const trackColorPickerEl = document.getElementById('map-area-track-color-picker');
     const trackColorEl = document.getElementById('map-area-track-color');
-    const trackColor = trackColorEl ? trackColorEl.value : '#1d4ed8';
+    const trackColor = (trackColorPickerEl && trackColorPickerEl.value)
+      || (trackColorEl && trackColorEl.value !== '__custom__' ? trackColorEl.value : '#1d4ed8');
+    const trackWidthEl = document.getElementById('map-area-track-width');
+    const trackWidthScale = trackWidthEl ? (parseFloat(trackWidthEl.value) || 1.0) : 1.0;
+    const trackOpacityEl = document.getElementById('map-area-track-opacity');
+    const trackOpacity = (trackOpacityEl ? (parseInt(trackOpacityEl.value, 10) || 100) : 100) / 100;
 
     // Récupérer le tracé ou multi-tracés choisis dans le sélecteur GPX
     const gpxSelect = document.getElementById('map-area-gpx-select');
@@ -9909,6 +10185,8 @@ class AppController {
         scaleMode: scaleMode,
         scaleDenom: scaleDenom,
         trackColor: trackColor,
+        trackWidthScale: trackWidthScale,
+        trackOpacity: trackOpacity,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -9919,7 +10197,8 @@ class AppController {
       } else if (hikeForTrack) {
         trackNotice = ` avec tracé « ${hikeForTrack.name} »`;
       }
-      this.showToast(`Extrait de carte (${format.toUpperCase()} ${orientation === 'landscape' ? 'Paysage' : 'Portrait'})${trackNotice} téléchargé !`, "success");
+      const fmtToastLabel = format === 'a3_2xa4' ? 'A3 sur 2×A4' : format.toUpperCase();
+      this.showToast(`Extrait de carte (${fmtToastLabel} ${orientation === 'landscape' ? 'Paysage' : 'Portrait'})${trackNotice} téléchargé !`, "success");
     } catch (err) {
       console.error("Erreur export carte zone :", err);
       this.showToast("Erreur lors de la génération de la carte PDF", "error");
@@ -10032,6 +10311,31 @@ class AppController {
 
     document.getElementById('modal-hike-title').textContent = hike.name;
     document.getElementById('modal-hike-info').textContent = `${hike.distanceKm} km • D+ ${hike.elevationGain}m`;
+
+    this.bindTrackStyleControls('opt-pdf-track');
+
+    const formatEl = document.getElementById('opt-pdf-format');
+    const syncDownloadPdfFormatUI = () => {
+      const fmt = (formatEl ? formatEl.value : 'a4').toLowerCase();
+      const isTiled = fmt === 'a3_2xa4';
+      const styleContainer = document.getElementById('pdf-layout-style-container');
+      const stdProfWrap = document.getElementById('opt-pdf-profile-std-wrap');
+      const splitProfWrap = document.getElementById('opt-pdf-profile-a3split-wrap');
+      const notesLabel = document.getElementById('opt-pdf-notes-label');
+      if (styleContainer) styleContainer.classList.toggle('hidden', isTiled);
+      if (stdProfWrap) stdProfWrap.classList.toggle('hidden', isTiled);
+      if (splitProfWrap) splitProfWrap.classList.toggle('hidden', !isTiled);
+      if (notesLabel) {
+        notesLabel.textContent = isTiled
+          ? "3. Notes et descriptif (sur la 3ᵉ feuille A4 si renseignées)"
+          : "3. Notes et descriptif saisis lors de l'upload";
+      }
+    };
+    if (formatEl) {
+      formatEl.onchange = syncDownloadPdfFormatUI;
+    }
+    syncDownloadPdfFormatUI();
+
     modal.classList.remove('hidden');
   }
 
@@ -10054,10 +10358,23 @@ class AppController {
     const pdfOrientation = pdfOrientationEl ? pdfOrientationEl.value : 'portrait';
     const pdfStyleEl = document.getElementById('opt-pdf-style');
     const layoutStyle = pdfStyleEl ? pdfStyleEl.value : 'overlay';
-    const incProfile = document.getElementById('opt-pdf-profile').checked;
+    const isTiledA3 = pdfFormat.toLowerCase() === 'a3_2xa4';
+    const a3SplitProfileEl = document.getElementById('opt-pdf-profile-a3split');
+    const incProfile = isTiledA3
+      ? (a3SplitProfileEl ? a3SplitProfileEl.value === 'page3' : false)
+      : document.getElementById('opt-pdf-profile').checked;
     const incNotes = document.getElementById('opt-pdf-notes').checked;
     const incUtmEl = document.getElementById('opt-pdf-utm');
     const incUtm = incUtmEl ? incUtmEl.checked : true;
+
+    const trackColorPickerEl = document.getElementById('opt-pdf-track-color-picker');
+    const trackColorEl = document.getElementById('opt-pdf-track-color');
+    const trackColor = (trackColorPickerEl && trackColorPickerEl.value)
+      || (trackColorEl && trackColorEl.value !== '__custom__' ? trackColorEl.value : '#1d4ed8');
+    const trackWidthEl = document.getElementById('opt-pdf-track-width');
+    const trackWidthScale = trackWidthEl ? (parseFloat(trackWidthEl.value) || 1.0) : 1.0;
+    const trackOpacityEl = document.getElementById('opt-pdf-track-opacity');
+    const trackOpacity = (trackOpacityEl ? (parseInt(trackOpacityEl.value, 10) || 100) : 100) / 100;
 
     this.closeDownloadModal();
 
@@ -10095,10 +10412,16 @@ class AppController {
           layoutStyle: layoutStyle,
           includeProfile: incProfile,
           includeNotes: incNotes,
-          showUtmGrid: incUtm
+          showUtmGrid: incUtm,
+          trackColor: trackColor,
+          trackWidthScale: trackWidthScale,
+          trackOpacity: trackOpacity
         });
-        const styleLabel = pdfOrientation === 'landscape' ? (layoutStyle === 'overlay' ? ' • Panoramique' : ' • 2 Colonnes') : '';
-        this.showToast(`Fiche PDF (${pdfFormat.toUpperCase()} ${pdfOrientation === 'landscape' ? 'Paysage' : 'Portrait'}${styleLabel}) téléchargée !`, "success");
+        const fmtLabel = isTiledA3 ? 'A3 sur 2×A4' : pdfFormat.toUpperCase();
+        const styleLabel = !isTiledA3 && pdfOrientation === 'landscape'
+          ? (layoutStyle === 'overlay' ? ' • Panoramique' : ' • 2 Colonnes')
+          : '';
+        this.showToast(`Fiche PDF (${fmtLabel} ${pdfOrientation === 'landscape' ? 'Paysage' : 'Portrait'}${styleLabel}) téléchargée !`, "success");
       } catch (err) {
         console.error("Erreur PDF :", err);
         this.showToast("Erreur lors de la génération du PDF", "error");
