@@ -3327,6 +3327,70 @@ static async exportFichePDF(hike, options = {}) {
     // =========================================================================
     // DESSIN VECTORIEL DES LIGNES DE CAP (1 A 3 CAPS SIMULTANES SUR LE FOND DE CARTE PDF)
     // =========================================================================
+    // =========================================================================
+    // WAYPOINTS (POINTS D'INTÉRÊT) SUR LE FOND DE CARTE PDF (case « Waypoints »)
+    // =========================================================================
+    if (options && options.showWaypoints === true) {
+      let wptList = [];
+      if (Array.isArray(options.waypoints) && options.waypoints.length > 0) {
+        wptList = options.waypoints;
+      } else if (hike && Array.isArray(hike.waypoints) && hike.waypoints.length > 0) {
+        wptList = hike.waypoints;
+      } else if (hike && hike.rawGpx && typeof GPXParser !== 'undefined') {
+        try { wptList = GPXParser.parse(hike.rawGpx, hike.filename || 'trace.gpx').waypoints || []; } catch (e) { wptList = []; }
+      }
+
+      const wptRad = Math.max(7, Math.round(imgWidth / 190));
+      const wptFont = Math.max(11, Math.round(imgWidth / 150));
+      let wptNum = 0;
+      wptList.forEach((wp) => {
+        if (!wp || wp.lat == null || (wp.lon == null && wp.lng == null)) return;
+        const pix = latLonToPixel(Number(wp.lat), Number(wp.lon != null ? wp.lon : wp.lng));
+        if (!pix || pix.x < -10 || pix.y < -10 || pix.x > imgWidth + 10 || pix.y > imgHeight + 10) return;
+        wptNum++;
+        const wName = String(wp.name && String(wp.name).trim() ? String(wp.name).trim() : ('Waypoint ' + wptNum)).slice(0, 48);
+
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(pix.x, pix.y, wptRad, 0, Math.PI * 2);
+        ctx.fillStyle = '#f59e0b';
+        ctx.fill();
+        ctx.lineWidth = Math.max(2, wptRad / 3.2);
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(pix.x, pix.y, wptRad * 0.38, 0, Math.PI * 2);
+        ctx.fillStyle = '#7c2d12';
+        ctx.fill();
+
+        ctx.font = `bold ${wptFont}px Arial, sans-serif`;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        const tw = ctx.measureText(wName).width;
+        const boxW = tw + 12;
+        const boxH = wptFont * 1.65;
+        let boxX = pix.x + wptRad + 4;
+        if (boxX + boxW > imgWidth - 4) boxX = pix.x - wptRad - 4 - boxW;
+        let boxY = pix.y - boxH / 2;
+        boxY = Math.max(2, Math.min(imgHeight - boxH - 2, boxY));
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(boxX, boxY, boxW, boxH, 5);
+        } else {
+          ctx.rect(boxX, boxY, boxW, boxH);
+        }
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.fillText(wName, boxX + 6, boxY + boxH / 2 + 0.5);
+        ctx.restore();
+      });
+    }
+
     const bearingsToDraw = (options && options.bearings && options.bearings.length > 0)
       ? options.bearings
       : ((typeof window !== 'undefined' && window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []);

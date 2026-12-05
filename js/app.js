@@ -4031,6 +4031,18 @@ class AppController {
       const corridorEl = document.getElementById('map-area-corridor-radius');
       const hasActiveTrack = !!(hikeForTrack || (tracksForExport && tracksForExport.length > 0));
       const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
+      const showWaypointsEl = document.getElementById('map-area-opt-waypoints');
+      const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+      let areaWaypoints = [];
+      if (tracksForExport && tracksForExport.length > 0) {
+        tracksForExport.forEach(t => { if (t && Array.isArray(t.waypoints)) areaWaypoints.push(...t.waypoints); });
+      } else if (hikeForTrack) {
+        if (Array.isArray(hikeForTrack.waypoints) && hikeForTrack.waypoints.length > 0) {
+          areaWaypoints = hikeForTrack.waypoints.slice();
+        } else if (hikeForTrack.rawGpx && typeof GPXParser !== 'undefined') {
+          try { areaWaypoints = (GPXParser.parse(hikeForTrack.rawGpx, hikeForTrack.filename || 'trace.gpx').waypoints || []).slice(); } catch (e) { areaWaypoints = []; }
+        }
+      }
       const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
       await PDFExporter.exportMapAreaPDF(this.selectedAreaBounds, {
@@ -4047,6 +4059,8 @@ class AppController {
         trackOpacity: trackOpacity,
         trackFraming: trackFraming,
         corridorRadiusM: corridorRadiusM,
+        showWaypoints: showWaypoints,
+        waypoints: areaWaypoints,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -7212,6 +7226,18 @@ class AppController {
       const corridorEl = document.getElementById('map-area-corridor-radius');
       const hasActiveTrack = !!(hikeForTrack || (tracksForExport && tracksForExport.length > 0));
       const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
+      const showWaypointsEl = document.getElementById('map-area-opt-waypoints');
+      const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+      let areaWaypoints = [];
+      if (tracksForExport && tracksForExport.length > 0) {
+        tracksForExport.forEach(t => { if (t && Array.isArray(t.waypoints)) areaWaypoints.push(...t.waypoints); });
+      } else if (hikeForTrack) {
+        if (Array.isArray(hikeForTrack.waypoints) && hikeForTrack.waypoints.length > 0) {
+          areaWaypoints = hikeForTrack.waypoints.slice();
+        } else if (hikeForTrack.rawGpx && typeof GPXParser !== 'undefined') {
+          try { areaWaypoints = (GPXParser.parse(hikeForTrack.rawGpx, hikeForTrack.filename || 'trace.gpx').waypoints || []).slice(); } catch (e) { areaWaypoints = []; }
+        }
+      }
       const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
       await PDFExporter.exportMapAreaPDF(this.selectedAreaBounds, {
@@ -7228,6 +7254,8 @@ class AppController {
         trackOpacity: trackOpacity,
         trackFraming: trackFraming,
         corridorRadiusM: corridorRadiusM,
+        showWaypoints: showWaypoints,
+        waypoints: areaWaypoints,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -10393,6 +10421,18 @@ class AppController {
       const corridorEl = document.getElementById('map-area-corridor-radius');
       const hasActiveTrack = !!(hikeForTrack || (tracksForExport && tracksForExport.length > 0));
       const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
+      const showWaypointsEl = document.getElementById('map-area-opt-waypoints');
+      const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+      let areaWaypoints = [];
+      if (tracksForExport && tracksForExport.length > 0) {
+        tracksForExport.forEach(t => { if (t && Array.isArray(t.waypoints)) areaWaypoints.push(...t.waypoints); });
+      } else if (hikeForTrack) {
+        if (Array.isArray(hikeForTrack.waypoints) && hikeForTrack.waypoints.length > 0) {
+          areaWaypoints = hikeForTrack.waypoints.slice();
+        } else if (hikeForTrack.rawGpx && typeof GPXParser !== 'undefined') {
+          try { areaWaypoints = (GPXParser.parse(hikeForTrack.rawGpx, hikeForTrack.filename || 'trace.gpx').waypoints || []).slice(); } catch (e) { areaWaypoints = []; }
+        }
+      }
       const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
       await PDFExporter.exportMapAreaPDF(this.selectedAreaBounds, {
@@ -10409,6 +10449,8 @@ class AppController {
         trackOpacity: trackOpacity,
         trackFraming: trackFraming,
         corridorRadiusM: corridorRadiusM,
+        showWaypoints: showWaypoints,
+        waypoints: areaWaypoints,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -10600,6 +10642,8 @@ class AppController {
     const trackOpacity = (trackOpacityEl ? (parseInt(trackOpacityEl.value, 10) || 100) : 100) / 100;
     const framingEl = document.getElementById('opt-pdf-framing');
     const trackFraming = framingEl ? (framingEl.value || 'standard') : 'standard';
+    const showWaypointsEl = document.getElementById('opt-pdf-waypoints');
+    const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
     const corridorEl = document.getElementById('opt-pdf-corridor-radius');
     const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
@@ -10643,6 +10687,7 @@ class AppController {
           trackColor: trackColor,
           trackWidthScale: trackWidthScale,
           trackOpacity: trackOpacity,
+          showWaypoints: showWaypoints,
           trackFraming: trackFraming,
           corridorRadiusM: corridorRadiusM
         });

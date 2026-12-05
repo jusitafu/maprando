@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.28';
-  window.MAPRANDO_CURRENT_DATE = '04/12/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.29';
+  window.MAPRANDO_CURRENT_DATE = '05/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.29',
+      date: '05/12/2026',
+      builds: 'v279',
+      title: 'Case à cocher « Waypoints » dans les deux fenêtres d\'impression',
+      details: 'Ajout d\'une case « Waypoints » (cochée par défaut) dans l\'impression de la Fiche Randonnée (Randonner) et dans « Imprimer une zone » (Randonner / Cartes & Outils) : les points d\'intérêt de la trace sont dessinés sur la carte PDF avec leur nom (pastille ambre + étiquette), y compris en format A3 sur 2 feuilles A4 et avec les cadrages serré / corridor.'
+    },
     {
       version: 'α3.28',
       date: '04/12/2026',

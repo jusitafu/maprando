@@ -362,7 +362,7 @@
         </div>
 
         <span class="text-white font-bold">Map &amp; Rando</span>
-        <span class="text-emerald-400 font-extrabold text-[11px] bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 tracking-wide">α3.28 (04/12/2026)</span>
+        <span class="text-emerald-400 font-extrabold text-[11px] bg-emerald-950/80 px-2 py-0.5 rounded-full border border-emerald-500/40 tracking-wide">α3.29 (05/12/2026)</span>
         &bull; <button type="button" class="btn-open-jldapps-modal text-slate-400 hover:text-emerald-300 transition underline underline-offset-2 cursor-pointer p-0 bg-transparent border-0 inline" title="Découvrir les autres applications de JLDApps (WaterMetrics, FuelCoPilot)"><img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.15em] h-[1.15em] rounded-[4px] align-[-0.18em] mr-1 shadow-xs select-none" />JLDApps 2026</button> &bull; Sanary-sur-Mer (Var 83)
       </div>
     </footer>
@@ -1969,10 +1969,10 @@
       <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-800 pb-4">
         <div>
           <div class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 text-[10px] font-black uppercase tracking-wider mb-1">
-            <span>GUIDE COMPLET UTILISATEUR &bull; VERSION α3.28 (04/12/2026) &bull; <img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.2em] h-[1.2em] rounded-[3px] align-[-0.18em] mr-1 select-none" />JLDAPPS 2026</span>
+            <span>GUIDE COMPLET UTILISATEUR &bull; VERSION α3.29 (05/12/2026) &bull; <img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.2em] h-[1.2em] rounded-[3px] align-[-0.18em] mr-1 select-none" />JLDAPPS 2026</span>
           </div>
           <h3 class="text-xl sm:text-2xl font-black text-white flex items-center gap-2">
-            <span>📖</span> <span>Mode d'emploi détaillé de Map &amp; Rando <span class="text-xs sm:text-sm font-extrabold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-500/40">α3.28 (04/12/2026)</span></span>
+            <span>📖</span> <span>Mode d'emploi détaillé de Map &amp; Rando <span class="text-xs sm:text-sm font-extrabold text-emerald-400 bg-emerald-950/80 px-2.5 py-0.5 rounded-full border border-emerald-500/40">α3.29 (05/12/2026)</span></span>
           </h3>
         </div>
         <div class="flex items-center gap-2 self-end sm:self-auto">
@@ -3033,7 +3033,7 @@
               </svg>
             </button>
           </div>
-          Map &amp; Rando <strong class="text-emerald-400 font-bold">α3.28 (04/12/2026)</strong> by <strong><img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.15em] h-[1.15em] rounded-[4px] align-[-0.18em] mr-1 shadow-xs select-none" />JLDApps 2026</strong> &bull; La cartographie au service de vos pas
+          Map &amp; Rando <strong class="text-emerald-400 font-bold">α3.29 (05/12/2026)</strong> by <strong><img src="images/logo_jldapps.png" alt="JLDApps" class="inline-block w-[1.15em] h-[1.15em] rounded-[4px] align-[-0.18em] mr-1 shadow-xs select-none" />JLDApps 2026</strong> &bull; La cartographie au service de vos pas
         </span>
         <button type="button" onclick="document.getElementById('modal-mode-emploi').classList.add('hidden')" class="px-6 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-extrabold text-xs transition cursor-pointer shadow-lg">
           Fermer le Mode d'emploi
@@ -5923,6 +5923,10 @@
             <input type="checkbox" id="map-area-opt-coords" checked class="w-4 h-4 text-emerald-600 rounded focus:ring-emerald-500">
 
             <span class="font-medium">Indiquer les coordonnées GPS (Lat/Lon) aux quatre coins</span>
+          </label>
+          <label class="flex items-center gap-2 cursor-pointer">
+            <input type="checkbox" id="map-area-opt-waypoints" checked class="w-4 h-4 text-amber-600 rounded focus:ring-amber-500">
+            <span class="font-medium">📍 Waypoints (points d'intérêt de la trace) avec leur nom</span>
 
           </label>
 
@@ -7375,6 +7379,12 @@
                 <label class="flex items-center gap-2 cursor-pointer">
                   <input type="checkbox" id="opt-pdf-utm" checked class="w-3.5 h-3.5 text-emerald-600 rounded focus:ring-emerald-500">
                   <span class="text-[11px] font-semibold text-slate-700">Carroyage kilométrique UTM (carrés de 1 km &times; 1 km)</span>
+                </label>
+              </div>
+              <div class="ml-5 pt-1">
+                <label class="flex items-center gap-2 cursor-pointer">
+                  <input type="checkbox" id="opt-pdf-waypoints" checked class="w-3.5 h-3.5 text-amber-600 rounded focus:ring-amber-500">
+                  <span class="text-[11px] font-semibold text-slate-700">📍 Waypoints (points d'intérêt de la trace) avec leur nom</span>
                 </label>
               </div>
 
@@ -8992,15 +9002,15 @@ CREATE POLICY "Public Read/Write" ON randonnees_sanaryens FOR ALL USING (true) W
   <script src="js/ign-top25-sheets.js?v=157"></script>
   <script src="js/map-manager.js?v=278"></script>
 
-  <script src="js/pdf-exporter.js?v=275"></script>
+  <script src="js/pdf-exporter.js?v=279"></script>
   <script src="js/gr-manager.js?v=241"></script>
   <script src="js/gpx-creator-editor.js?v=277"></script>
   <script src="js/ffr-roadmap-manager.js?v=262"></script>
   <script src="js/floating-window-manager.js?v=263"></script>
 
-  <script src="js/versions-changelog.js?v=278"></script>
+  <script src="js/versions-changelog.js?v=279"></script>
 <script src="js/portal-router.js?v=271"></script>
-    <script src="js/app.js?v=275"></script>
+    <script src="js/app.js?v=279"></script>
 
 
   <!-- SCREEN CALIBRATION MODAL (Mesure 1 cm vrai sur écran) -->
