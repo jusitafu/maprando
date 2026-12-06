@@ -202,6 +202,12 @@ class MapManager {
 
     this.measurePathActive = false;
 
+    this.measureAutoRoute = false;
+
+    this.measureSegments = [];
+
+    this._isProcessingMeasure = false;
+
     this.isHudMinimized = false;
 
     this.measurePoints = [];
@@ -6003,7 +6009,13 @@ class MapManager {
 
     this.measureMarkers = [];
 
+    this.measureSegments = [];
+
     this.measureTotalDistance = 0;
+
+    this._isProcessingMeasure = false;
+
+    this.setMeasureAutoRoute(!!this.measureAutoRoute);
 
 
 
@@ -6133,271 +6145,203 @@ class MapManager {
 
 
 
-  /**
+  setMeasureAutoRoute(enabled) {
+    this.measureAutoRoute = !!enabled;
+    const btnStraight = document.getElementById('btn-measure-mode-straight');
+    const btnAuto = document.getElementById('btn-measure-mode-autoroute');
+    if (btnStraight && btnAuto) {
+      if (this.measureAutoRoute) {
+        btnAuto.className = 'flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer bg-emerald-600 text-white shadow-xs';
+        btnStraight.className = 'flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer text-slate-300 hover:text-white';
+      } else {
+        btnStraight.className = 'flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer bg-indigo-600 text-white shadow-xs';
+        btnAuto.className = 'flex-1 py-1 px-2 rounded-lg text-[11px] font-bold transition cursor-pointer text-slate-300 hover:text-white';
+      }
+    }
+    const instrText = document.getElementById('map-measure-instruction-text');
+    if (instrText && this.measurePathActive && this.measurePoints.length === 0) {
+      instrText.textContent = this.measureAutoRoute
+        ? 'Mode suivi chemin actif : cliquez sur la carte pour poser le 1er point.'
+        : 'Cliquez sur la carte pour poser le 1er point.';
+    }
+  }
 
-   * Traite un clic sur la carte pendant la mesure
+  async _computeMeasureLegCoords(p1, p2, useAutoRoute) {
+    let raw = null;
+    if (useAutoRoute && window.GpxCreatorEditorInstance && typeof window.GpxCreatorEditorInstance.querySingleLeg === 'function') {
+      try {
+        raw = await window.GpxCreatorEditorInstance.querySingleLeg(
+          { lat: p1.lat, lon: p1.lng },
+          { lat: p2.lat, lon: p2.lng }
+        );
+      } catch (e) {}
+    }
+    let latlngs;
+    if (Array.isArray(raw) && raw.length >= 2) {
+      latlngs = raw.map(c => L.latLng(c[0], c[1]));
+      if (latlngs[0].distanceTo(p1) > 5) latlngs.unshift(p1);
+      else latlngs[0] = p1;
+      if (latlngs[latlngs.length - 1].distanceTo(p2) > 5) latlngs.push(p2);
+      else latlngs[latlngs.length - 1] = p2;
+    } else {
+      latlngs = [p1, p2];
+    }
+    let distMeters = 0;
+    for (let i = 1; i < latlngs.length; i++) {
+      distMeters += latlngs[i - 1].distanceTo(latlngs[i]);
+    }
+    return { latlngs, distMeters, autoRoute: !!useAutoRoute };
+  }
 
-   */
+  _rebuildMeasurePolylineAndDistance() {
+    if (!this.measureSegments || this.measureSegments.length === 0) {
+      this.measureTotalDistance = 0;
+      if (this.measurePolyline) {
+        this.measurePolyline.setLatLngs(this.measurePoints.slice(0, 1));
+      }
+      return;
+    }
+    const fullLatLngs = [];
+    let total = 0;
+    this.measureSegments.forEach((seg, i) => {
+      total += seg.distMeters;
+      if (i === 0) {
+        fullLatLngs.push(...seg.latlngs);
+      } else {
+        fullLatLngs.push(...seg.latlngs.slice(1));
+      }
+    });
+    this.measureTotalDistance = total;
+    if (!this.measurePolyline) {
+      this.measurePolyline = L.polyline(fullLatLngs, {
+        color: '#6366f1',
+        weight: 4,
+        opacity: 0.95,
+        lineCap: 'round',
+        lineJoin: 'round',
+        interactive: false
+      }).addTo(this.measureLayer);
+    } else {
+      this.measurePolyline.setLatLngs(fullLatLngs);
+    }
+  }
 
-  handleMeasureClick(latlng) {
-
-    if (!this.measurePathActive) return;
-
-
+  async handleMeasureClick(latlng) {
+    if (!this.measurePathActive || this._isProcessingMeasure) return;
 
     this.measurePoints.push(latlng);
-
     const idx = this.measurePoints.length;
-
-
-
-    // Marqueur numéroté
 
     const isStart = (idx === 1);
-
     const icon = L.divIcon({
-
       className: 'measure-marker-icon',
-
       html: `<div class="measure-marker-badge ${isStart ? 'marker-start' : ''}">${idx}</div>`,
-
       iconSize: [24, 24],
-
       iconAnchor: [12, 12]
-
     });
-
     const marker = L.marker(latlng, { icon: icon, interactive: false }).addTo(this.measureLayer);
-
     this.measureMarkers.push(marker);
 
-
-
-    // Calculs de distance
-
     let lastSegDist = 0;
-
     let lastBearing = null;
+    const instrText = document.getElementById('map-measure-instruction-text');
 
     if (idx > 1) {
-
       const prev = this.measurePoints[idx - 2];
-
-      lastSegDist = prev.distanceTo(latlng);
-
-      this.measureTotalDistance += lastSegDist;
-
+      this._isProcessingMeasure = true;
+      if (this.measureAutoRoute && instrText) {
+        instrText.textContent = '⏳ Calcul du suivi de chemin...';
+      }
+      try {
+        const seg = await this._computeMeasureLegCoords(prev, latlng, this.measureAutoRoute);
+        this.measureSegments.push(seg);
+        lastSegDist = seg.distMeters;
+      } finally {
+        this._isProcessingMeasure = false;
+      }
       const deg = MapManager.calculateBearing(prev.lat, prev.lng, latlng.lat, latlng.lng);
-
       lastBearing = { azimuthDeg: Math.round(deg), compass: MapManager.getCompassDirection(deg) };
-
-    } else {
-
-      this.measureTotalDistance = 0;
-
     }
 
-
-
-    // Mise à jour du tracé polyline
-
-    if (!this.measurePolyline) {
-
-      this.measurePolyline = L.polyline(this.measurePoints, {
-
-        color: '#6366f1',
-
-        weight: 4,
-
-        opacity: 0.95,
-
-        lineCap: 'round',
-
-        lineJoin: 'round',
-
-        interactive: false
-
-      }).addTo(this.measureLayer);
-
-    } else {
-
-      this.measurePolyline.setLatLngs(this.measurePoints);
-
-    }
-
-
-
-    // Mise à jour de l'interface
-
-    const instrText = document.getElementById('map-measure-instruction-text');
+    this._rebuildMeasurePolylineAndDistance();
 
     const totalDistEl = document.getElementById('map-measure-total-dist');
-
+    const minDistEl = document.getElementById('map-measure-min-dist');
     const countEl = document.getElementById('map-measure-points-count');
-
     const lastSegEl = document.getElementById('map-measure-last-seg');
-
     const lastBearingEl = document.getElementById('map-measure-last-bearing');
 
-
-
     if (instrText) {
-
       instrText.textContent = `Point ${idx} posé. Cliquez pour continuer ou double-cliquez pour terminer.`;
-
     }
-
-    if (totalDistEl) {
-
-      totalDistEl.textContent = this.measureTotalDistance >= 1000 
-
-        ? (this.measureTotalDistance / 1000).toFixed(2) + ' km' 
-
-        : Math.round(this.measureTotalDistance) + ' m';
-
-    }
-
+    const distFormatted = this.measureTotalDistance >= 1000
+      ? (this.measureTotalDistance / 1000).toFixed(2) + ' km'
+      : Math.round(this.measureTotalDistance) + ' m';
+    if (totalDistEl) totalDistEl.textContent = distFormatted;
+    if (minDistEl) minDistEl.textContent = distFormatted;
     if (countEl) countEl.textContent = idx.toString();
-
     if (lastSegEl) {
-
-      lastSegEl.textContent = idx > 1 
-
+      lastSegEl.textContent = idx > 1
         ? (lastSegDist >= 1000 ? (lastSegDist / 1000).toFixed(2) + ' km' : Math.round(lastSegDist) + ' m')
-
         : '-- m';
-
     }
-
     if (lastBearingEl && lastBearing !== null) {
-
       lastBearingEl.textContent = `${lastBearing.azimuthDeg}° (${lastBearing.compass})`;
-
     }
-
   }
-
-
-
-  /**
-
-   * Annule le dernier point posé
-
-   */
 
   undoLastMeasurePoint() {
-
-    if (!this.measurePathActive || this.measurePoints.length === 0) return;
-
-
+    if (!this.measurePathActive || this.measurePoints.length === 0 || this._isProcessingMeasure) return;
 
     this.measurePoints.pop();
-
     const lastMarker = this.measureMarkers.pop();
-
     if (lastMarker && this.measureLayer) {
-
       this.measureLayer.removeLayer(lastMarker);
-
+    }
+    if (this.measureSegments && this.measureSegments.length > 0) {
+      this.measureSegments.pop();
     }
 
-
-
-    // Recalcul de la distance totale
-
-    this.measureTotalDistance = 0;
-
-    for (let i = 1; i < this.measurePoints.length; i++) {
-
-      this.measureTotalDistance += this.measurePoints[i - 1].distanceTo(this.measurePoints[i]);
-
-    }
-
-
-
-    if (this.measurePolyline) {
-
-      this.measurePolyline.setLatLngs(this.measurePoints);
-
-    }
-
-
+    this._rebuildMeasurePolylineAndDistance();
 
     const idx = this.measurePoints.length;
-
     const countEl = document.getElementById('map-measure-points-count');
-
     const totalDistEl = document.getElementById('map-measure-total-dist');
-
+    const minDistEl = document.getElementById('map-measure-min-dist');
     const instrText = document.getElementById('map-measure-instruction-text');
-
     const lastSegEl = document.getElementById('map-measure-last-seg');
-
     const lastBearingEl = document.getElementById('map-measure-last-bearing');
 
-
-
+    const distFormatted = this.measureTotalDistance >= 1000
+      ? (this.measureTotalDistance / 1000).toFixed(2) + ' km'
+      : Math.round(this.measureTotalDistance) + ' m';
     if (countEl) countEl.textContent = idx.toString();
-
-    if (totalDistEl) {
-
-      totalDistEl.textContent = this.measureTotalDistance >= 1000 
-
-        ? (this.measureTotalDistance / 1000).toFixed(2) + ' km' 
-
-        : Math.round(this.measureTotalDistance) + ' m';
-
-    }
-
+    if (totalDistEl) totalDistEl.textContent = distFormatted;
+    if (minDistEl) minDistEl.textContent = distFormatted;
     if (instrText) {
-
-      instrText.textContent = idx === 0 
-
+      instrText.textContent = idx === 0
         ? 'Cliquez sur la carte pour poser le 1er point.'
-
         : `Point ${idx} actif. Cliquez pour continuer.`;
-
     }
-
     if (lastSegEl) {
-
-      if (idx > 1) {
-
-        const seg = this.measurePoints[idx - 2].distanceTo(this.measurePoints[idx - 1]);
-
+      if (idx > 1 && this.measureSegments.length > 0) {
+        const seg = this.measureSegments[this.measureSegments.length - 1].distMeters;
         lastSegEl.textContent = seg >= 1000 ? (seg / 1000).toFixed(2) + ' km' : Math.round(seg) + ' m';
-
       } else {
-
         lastSegEl.textContent = '-- m';
-
       }
-
     }
-
     if (lastBearingEl) {
-
       if (idx > 1) {
-
         const pA = this.measurePoints[idx - 2];
-
         const pB = this.measurePoints[idx - 1];
-
         const deg = MapManager.calculateBearing(pA.lat, pA.lng, pB.lat, pB.lng);
-
         lastBearingEl.textContent = `${Math.round(deg)}° (${MapManager.getCompassDirection(deg)})`;
-
       } else {
-
         lastBearingEl.textContent = '--°';
-
       }
-
     }
-
   }
-
-
 
   /**
 
@@ -6410,6 +6354,8 @@ class MapManager {
     this.measurePoints = [];
 
     this.measureMarkers = [];
+
+    this.measureSegments = [];
 
     this.measureTotalDistance = 0;
 
@@ -6525,11 +6471,19 @@ class MapManager {
 
     this.measurePathActive = false;
 
+    this.measureAutoRoute = false;
+
+    this.measureSegments = [];
+
+    this._isProcessingMeasure = false;
+
     this.isHudMinimized = false;
 
     this.measurePoints = [];
 
     this.measureMarkers = [];
+
+    this.measureSegments = [];
 
     this.measureTotalDistance = 0;
 

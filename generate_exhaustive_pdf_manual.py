@@ -363,14 +363,14 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>GUIDE OFFICIEL DE L'UTILISATEUR</div>
     </div>
 
     <div class="page-body">
       <div style="text-align: center; margin-top: 6pt; margin-bottom: 8pt;">
-        <div class="badge badge-green" style="font-size: 8pt; padding: 2px 10px; margin-bottom: 4pt;">MANUEL TECHNIQUE OFFICIEL • VERSION α3.30 (06/12/2026) • ÉDITION 2026</div>
+        <div class="badge badge-green" style="font-size: 8pt; padding: 2px 10px; margin-bottom: 4pt;">MANUEL TECHNIQUE OFFICIEL • VERSION α3.31 (06/12/2026) • ÉDITION 2026</div>
         <h1 style="font-size: 18pt; margin-bottom: 2pt; color: #047857;">Map &amp; Rando by {jld_img_h1}JLDApps</h1>
         <div style="font-size: 10.5pt; font-weight: 700; color: #0369a1; margin-bottom: 4pt;">Mode d'Emploi Détaillé de l'Application</div>
         <p style="text-align: center; max-width: 480pt; margin: 0 auto; color: #475569; font-size: 8.5pt;">
@@ -502,7 +502,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 1 • ÉCRAN D'ACCUEIL</div>
     </div>
@@ -554,7 +554,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 2 • CARTOTHÈQUE OFFICIELLE</div>
     </div>
@@ -602,7 +602,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 3 • CARTE DES CALANQUES</div>
     </div>
@@ -645,7 +645,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 4 • BANDEAU HUD & REPERES</div>
     </div>
@@ -685,7 +685,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 5 • RECHERCHE UNIVERSELLE</div>
     </div>
@@ -730,7 +730,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 6 • OUTILS DE MESURE</div>
     </div>
@@ -759,7 +759,7 @@ html_content = f"""<!DOCTYPE html>
 
       <h3>Règle de Mesure de Distance Pédestre</h3>
       <p>
-        Le bouton <strong>📏 Mesurer</strong> permet de cliquer une succession de points pour mesurer la longueur cumulée d'une piste ou d'une crête sinueuse, avec affichage de chaque segment partiel.
+        Le bouton <strong>📏 Mesurer</strong> permet de cliquer une succession de points en mode <strong>Ligne droite</strong> ou <strong>🥾 Suivi chemin automatique</strong> (sentiers réels), avec affichage du tronçon et de la distance cumulée.
       </p>
     </div>
 
@@ -776,7 +776,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 7 • MULTI-TRACES GPX</div>
     </div>
@@ -823,7 +823,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 8 • PENTES &amp; FUSION DE TRACES GPX</div>
     </div>
@@ -884,7 +884,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 9 • CRÉATEUR D'ITINÉRAIRE GPX</div>
     </div>
@@ -940,7 +940,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 10 • MODIFICATION DE TRACE GPX</div>
     </div>
@@ -958,7 +958,7 @@ html_content = f"""<!DOCTYPE html>
 
       <h3>Poignées Dynamiques, Auto-Routage &amp; 📍 Ajout de Waypoints sur Trace</h3>
       <ul>
-        <li><strong>Poignées déplaçables (D, 1, 2... A) :</strong> glissez un point vers un sentier voisin : le tracé se recalcule instantanément en épousant fidèlement les chemins de liaison IGN BD TOPO® avec mise à jour du kilométrage et du dénivelé.</li>
+        <li><strong>Poignées déplaçables (D, 1, 2... A) :</strong> glissez un point vers un sentier voisin (ou <strong>double-cliquez pour le supprimer</strong>) : le tracé se recalcule instantanément sur les chemins IGN BD TOPO® avec mise à jour du kilométrage et du dénivelé.</li>
         <li><strong>Bouton « 📍 + Waypoint » &amp; Clic sur la trace :</strong> cliquez sur le bouton puis sur la trace : un repère est instantanément inséré et magnétisé sur le parcours avec boîte de dialogue et 8 pastilles rapides (Sommet, Refuge, Source, Col, Belvédère, Parking, Pique-nique, Danger).</li>
         <li><strong>Bascule Coordonnées GPS :</strong> affichez/masquez sur les badges les coordonnées décimales (lat, lon) et l'altitude. Les waypoints sont exportés dans la balise <code>&lt;wpt&gt;</code> du GPX.</li>
       </ul>
@@ -983,7 +983,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 11 • PROFIL ALTIMÉTRIQUE</div>
     </div>
@@ -1033,7 +1033,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 12 • IMPRESSION HAUTE DÉFINITION</div>
     </div>
@@ -1076,7 +1076,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 13 • MODULE RANDONNER</div>
     </div>
@@ -1126,7 +1126,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 14 • GUIDES &amp; SAVOIRS</div>
     </div>
@@ -1172,7 +1172,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 15 • ÉTUDE COMPARATIVE DU MARCHÉ</div>
     </div>
@@ -1476,7 +1476,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.30 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.31 (06/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>ANNEXE • GLOSSAIRE DES SIGLES &amp; ACRONYMES</div>
     </div>

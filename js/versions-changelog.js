@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.30';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.31';
   window.MAPRANDO_CURRENT_DATE = '06/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.31',
+      date: '06/12/2026',
+      builds: 'v281',
+      title: 'Mesure avec suivi automatique des chemins & suppression par double-clic dans Modifier GPX',
+      details: 'Dans l\'outil « 📏 Mesurer », sélecteur entre « 📏 Ligne droite » et « 🥾 Suivi chemin » automatique (IGN BD TOPO® / BRouter) calculant la distance réelle le long des sentiers point par point. Dans « 🛠️ Modifier une trace GPX », un double-clic sur une poignée (ou un point ajouté) le supprime immédiatement et raccorde automatiquement la trace (annulable par Ctrl+Z).'
+    },
     {
       version: 'α3.30',
       date: '06/12/2026',

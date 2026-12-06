@@ -1618,7 +1618,7 @@ class GpxCreatorEditor {
         icon: L.divIcon({
           className: 'custom-edit-handle',
           html: `
-            <div style="background:${bgColor}; color:white; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:10px; border:2px solid white; box-shadow:0 2px 6px rgba(0,0,0,0.5); cursor:grab;" title="Glissez ce point vers un sentier voisin pour dévier le tracé">
+            <div style="background:${bgColor}; color:white; width:22px; height:22px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:10px; border:2px solid white; box-shadow:0 2px 6px rgba(0,0,0,0.5); cursor:grab;" title="Glissez pour déplacer • Double-clic = supprimer ce point">
               ${label}
             </div>
           `,
@@ -1638,8 +1638,64 @@ class GpxCreatorEditor {
         await this.handleEditHandleMoved(idx, [newPos.lat, newPos.lng], order, handleIndices);
       });
 
+      marker.on('dblclick', async (e) => {
+        if (e) L.DomEvent.stop(e);
+        await this.deleteEditHandleByOrder(order);
+      });
+
       this.editHandles.push({ index: idx, lat: coord[0], lon: coord[1], marker, order });
     });
+  }
+
+  async deleteEditHandleByOrder(order) {
+    if (!this.currentEditCoords || !this.editingTrack || this.isProcessingEdit || !this.editHandles) return;
+    if (this.editHandles.length <= 2) {
+      this.showUndoFeedback('⚠️ La trace doit conserver au moins 2 points.');
+      return;
+    }
+    const prevHandle = order > 0 ? this.editHandles[order - 1] : null;
+    const nextHandle = order < this.editHandles.length - 1 ? this.editHandles[order + 1] : null;
+    if (!prevHandle && !nextHandle) return;
+
+    this.saveEditHistorySnapshot();
+    this.isProcessingEdit = true;
+    const statusEl = document.getElementById('gpx-edit-status');
+    if (statusEl) statusEl.classList.remove('hidden');
+
+    try {
+      if (!prevHandle && nextHandle) {
+        this.currentEditCoords = this.currentEditCoords.slice(nextHandle.index);
+      } else if (prevHandle && !nextHandle) {
+        this.currentEditCoords = this.currentEditCoords.slice(0, prevHandle.index + 1);
+      } else {
+        const startSlice = this.currentEditCoords.slice(0, prevHandle.index);
+        const endSlice = this.currentEditCoords.slice(nextHandle.index + 1);
+        let rerouted = null;
+        if (this.editAutoRoute) {
+          rerouted = await this.queryBRouter([
+            { lat: prevHandle.lat, lon: prevHandle.lon },
+            { lat: nextHandle.lat, lon: nextHandle.lon }
+          ]);
+        }
+        if (rerouted && rerouted.length >= 2) {
+          this.currentEditCoords = [...startSlice, ...rerouted, ...endSlice];
+        } else {
+          this.currentEditCoords = [
+            ...startSlice,
+            this.currentEditCoords[prevHandle.index],
+            this.currentEditCoords[nextHandle.index],
+            ...endSlice
+          ];
+        }
+      }
+      this.updateEditedTrackDisplay();
+      this.showUndoFeedback('🗑️ Point supprimé (Ctrl+Z pour annuler)');
+    } catch (err) {
+      console.error('Erreur lors de la suppression de poignée GPX:', err);
+    } finally {
+      this.isProcessingEdit = false;
+      if (statusEl) statusEl.classList.add('hidden');
+    }
   }
 
   clearEditHandles() {
@@ -2400,6 +2456,11 @@ class GpxCreatorEditor {
 
     marker.on('contextmenu', (e) => {
       if (e && e.originalEvent) L.DomEvent.stopPropagation(e.originalEvent);
+      this.removeAppendPoint(wp);
+    });
+
+    marker.on('dblclick', (e) => {
+      if (e) L.DomEvent.stop(e);
       this.removeAppendPoint(wp);
     });
 
