@@ -191,6 +191,11 @@ class MapManager {
 
     this.bearingPreviewLine = null;
 
+    // Annotations libres sur la carte (imprimables ou non en PDF)
+    this.annotationModeActive = false;
+    this.mapAnnotations = [];
+    this.annotationLayer = null;
+
 
 
     // Mesure d'itinéraire par clics successifs
@@ -897,6 +902,11 @@ class MapManager {
 
     this.map.on('dblclick', (e) => {
 
+      if (this.annotationModeActive) {
+        L.DomEvent.stop(e);
+        return;
+      }
+
       if (this.measurePathActive) {
 
         L.DomEvent.stop(e);
@@ -916,6 +926,12 @@ class MapManager {
 
 
     this.map.on('click', (e) => {
+
+      if (this.annotationModeActive) {
+        L.DomEvent.stop(e);
+        this.openAnnotationModal({ lat: e.latlng.lat, lon: e.latlng.lng });
+        return;
+      }
 
       if (this.measurePathActive) {
 
@@ -1167,6 +1183,7 @@ class MapManager {
     });
 
     this.initMapContextMenu();
+    this.initMapAnnotations();
 
 
 
@@ -3896,11 +3913,16 @@ class MapManager {
           <span style="font-size:12.5px;font-weight:800;color:#6ee7b7;">📌 Coller des coordonnées</span>
           <span style="font-size:10.5px;color:#94a3b8;">Aller au point (GPS ou UTM)</span>
         </button>
+        <div style="border-top:1px solid rgba(51,65,85,0.8);margin:2px 4px;"></div>
+        <button id="ctx-btn-add-annotation" type="button" style="width:100%;text-align:left;background:transparent;border:none;color:#f8fafc;padding:8px 10px;border-radius:10px;cursor:pointer;display:flex;flex-direction:column;gap:1px;">
+          <span style="font-size:12.5px;font-weight:800;color:#fbbf24;">📝 Ajouter une annotation ici</span>
+          <span style="font-size:10.5px;color:#94a3b8;">Texte libre imprimable ou non en PDF</span>
+        </button>
       </div>
     `;
 
     menu.addEventListener('contextmenu', (ev) => ev.preventDefault());
-    menu.querySelectorAll('#ctx-btn-copy-gps, #ctx-btn-copy-full, #ctx-btn-paste-go').forEach((btn) => {
+    menu.querySelectorAll('#ctx-btn-copy-gps, #ctx-btn-copy-full, #ctx-btn-paste-go, #ctx-btn-add-annotation').forEach((btn) => {
       btn.addEventListener('mouseenter', () => { btn.style.background = 'rgba(51,65,85,0.75)'; });
       btn.addEventListener('mouseleave', () => { btn.style.background = 'transparent'; });
     });
@@ -3911,6 +3933,13 @@ class MapManager {
     menu.querySelector('#ctx-btn-copy-gps').addEventListener('click', () => this.copyContextMenuCoords('gps'));
     menu.querySelector('#ctx-btn-copy-full').addEventListener('click', () => this.copyContextMenuCoords('full'));
     menu.querySelector('#ctx-btn-paste-go').addEventListener('click', () => this.pasteCoordsFromClipboardAndGo());
+    menu.querySelector('#ctx-btn-add-annotation').addEventListener('click', () => {
+      const pt = this._contextMenuPoint;
+      this.closeMapContextMenu();
+      if (pt && pt.lat != null && pt.lon != null) {
+        this.openAnnotationModal({ lat: pt.lat, lon: pt.lon });
+      }
+    });
 
     return menu;
   }
@@ -11805,6 +11834,472 @@ Cliquer pour recadrer toute la feuille">
 
   deactivateCalanquesMode() {
     this.toggleCalanquesLayer();
+  }
+
+  // =========================================================================
+  // ANNOTATIONS LIBRES SUR LA CARTE (IMPRIMABLES OU NON EN PDF)
+  // =========================================================================
+
+  initMapAnnotations() {
+    if (!this.map) return;
+    if (!this.annotationLayer) {
+      this.annotationLayer = L.layerGroup().addTo(this.map);
+    }
+    this._loadMapAnnotations();
+    this._renderAllMapAnnotations();
+    this._updateAnnotationButtonUI();
+
+    const btn = document.getElementById('btn-map-annotations');
+    if (btn && !btn.dataset.annBound) {
+      btn.dataset.annBound = '1';
+      btn.addEventListener('click', () => {
+        if (this.annotationModeActive) {
+          this.toggleAnnotationMode(false);
+        } else {
+          this.toggleAnnotationPanel();
+          if (this.mapAnnotations.length === 0) {
+            this.toggleAnnotationMode(true);
+          }
+        }
+      });
+    }
+
+    if (!this._annotationEscBound) {
+      this._annotationEscBound = true;
+      document.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Escape' && this.annotationModeActive) {
+          this.toggleAnnotationMode(false);
+        }
+      });
+    }
+  }
+
+  _loadMapAnnotations() {
+    try {
+      const raw = localStorage.getItem('maprando_map_annotations_v1');
+      if (!raw) {
+        this.mapAnnotations = [];
+        return;
+      }
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        this.mapAnnotations = parsed
+          .filter(a => a && a.lat != null && a.lon != null && typeof a.text === 'string' && a.text.trim())
+          .map(a => ({
+            id: String(a.id || ('ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6))),
+            lat: Number(a.lat),
+            lon: Number(a.lon),
+            text: String(a.text).trim().slice(0, 180),
+            color: String(a.color || '#dc2626'),
+            fontSize: ['sm', 'md', 'lg'].includes(a.fontSize) ? a.fontSize : 'md',
+            print: a.print !== false,
+            marker: null
+          }));
+      }
+    } catch (e) {
+      this.mapAnnotations = [];
+    }
+  }
+
+  _saveMapAnnotations() {
+    try {
+      const payload = (this.mapAnnotations || []).map(a => ({
+        id: a.id,
+        lat: Number(a.lat),
+        lon: Number(a.lon),
+        text: a.text,
+        color: a.color || '#dc2626',
+        fontSize: a.fontSize || 'md',
+        print: a.print !== false
+      }));
+      localStorage.setItem('maprando_map_annotations_v1', JSON.stringify(payload));
+    } catch (e) {}
+  }
+
+  getPrintableAnnotations() {
+    return (this.mapAnnotations || [])
+      .filter(a => a && a.print !== false && a.text && a.text.trim())
+      .map(a => ({
+        id: a.id,
+        lat: Number(a.lat),
+        lon: Number(a.lon),
+        text: a.text.trim(),
+        color: a.color || '#dc2626',
+        fontSize: a.fontSize || 'md',
+        print: true
+      }));
+  }
+
+  toggleAnnotationMode(forceState = null) {
+    const next = forceState !== null ? !!forceState : !this.annotationModeActive;
+    if (next && this.measurePathActive && typeof this.clearMeasurePath === 'function') {
+      this.clearMeasurePath();
+    }
+    if (next && this.bearingMeasurementActive && typeof this.cancelBearingMeasurement === 'function') {
+      this.cancelBearingMeasurement();
+    }
+    this.annotationModeActive = next;
+    const container = this.map ? this.map.getContainer() : null;
+    if (container) container.style.cursor = next ? 'crosshair' : '';
+    this._updateAnnotationButtonUI();
+    this._renderAnnotationListPanel();
+    if (next && window.App?.showToast) {
+      window.App.showToast('📝 Cliquez sur la carte pour poser une annotation', 'info');
+    }
+  }
+
+  _updateAnnotationButtonUI() {
+    const btn = document.getElementById('btn-map-annotations');
+    const txt = document.getElementById('btn-map-annotations-text');
+    const count = (this.mapAnnotations || []).length;
+    if (txt) {
+      txt.textContent = count > 0 ? `Annoter (${count})` : 'Annoter';
+    }
+    if (btn) {
+      if (this.annotationModeActive) {
+        btn.className = 'map-floating-tool-btn h-11 px-3 bg-amber-500 hover:bg-amber-600 text-white rounded-2xl shadow-xl border-2 border-amber-200 ring-2 ring-amber-300 text-xs sm:text-sm font-black transition-all flex items-center gap-1.5 cursor-pointer backdrop-blur-md active:scale-95 group whitespace-nowrap';
+      } else {
+        btn.className = 'map-floating-tool-btn h-11 px-3 bg-white/95 hover:bg-white text-slate-900 hover:text-amber-700 rounded-2xl shadow-xl hover:shadow-2xl border-2 border-slate-400 text-xs sm:text-sm font-black transition-all flex items-center gap-1.5 cursor-pointer backdrop-blur-md active:scale-95 group whitespace-nowrap';
+      }
+    }
+  }
+
+  toggleAnnotationPanel() {
+    const existing = document.getElementById('map-annotations-panel');
+    if (existing && !existing.classList.contains('hidden')) {
+      existing.classList.add('hidden');
+      if (this.annotationModeActive) this.toggleAnnotationMode(false);
+      return;
+    }
+    this._renderAnnotationListPanel(true);
+  }
+
+  _renderAnnotationListPanel(forceShow = false) {
+    let panel = document.getElementById('map-annotations-panel');
+    if (!panel) {
+      if (!forceShow) return;
+      const parent = document.getElementById('map-column') || document.getElementById('main-map-app-container') || document.body;
+      panel = document.createElement('div');
+      panel.id = 'map-annotations-panel';
+      panel.className = 'absolute top-16 right-3 z-40 bg-slate-900/95 text-white p-3 rounded-2xl shadow-2xl border-2 border-amber-400/80 backdrop-blur-md w-[290px] max-w-[90vw]';
+      parent.appendChild(panel);
+      window.FloatingWindowManagerInstance?.enhance(panel);
+    } else if (forceShow) {
+      panel.classList.remove('hidden');
+    } else if (panel.classList.contains('hidden')) {
+      return;
+    }
+
+    const list = this.mapAnnotations || [];
+    const printableCount = list.filter(a => a.print !== false).length;
+
+    panel.innerHTML = `
+      <div class="flex items-center justify-between pb-2 mb-2 border-b border-slate-800 window-drag-header">
+        <div class="flex items-center gap-1.5">
+          <span>📝</span>
+          <span class="font-extrabold text-xs text-amber-300">Annotations carte (${list.length})</span>
+        </div>
+        <button id="btn-close-annotations-panel" type="button" class="text-slate-400 hover:text-white text-sm font-bold w-6 h-6 flex items-center justify-center rounded-lg hover:bg-slate-800 cursor-pointer" title="Fermer">✕</button>
+      </div>
+
+      <div class="flex items-center gap-1.5 mb-2">
+        <button id="btn-toggle-add-annotation-mode" type="button" class="flex-1 px-2.5 py-1.5 rounded-xl text-[11px] font-black transition cursor-pointer flex items-center justify-center gap-1.5 ${this.annotationModeActive ? 'bg-amber-500 text-white ring-2 ring-amber-300' : 'bg-emerald-600 hover:bg-emerald-500 text-white'}">
+          <span>${this.annotationModeActive ? '✕ Arrêter la pose' : '➕ Poser sur la carte'}</span>
+        </button>
+        ${list.length > 0 ? `<button id="btn-clear-all-annotations" type="button" class="px-2 py-1.5 rounded-xl bg-rose-950/80 hover:bg-rose-800 border border-rose-700/80 text-rose-200 text-[11px] font-bold cursor-pointer" title="Tout supprimer">🗑️</button>` : ''}
+      </div>
+
+      <div class="space-y-1.5 max-h-48 overflow-y-auto pr-0.5">
+        ${list.length === 0
+          ? `<div class="text-[11px] text-slate-400 italic py-2 text-center">Aucune annotation.<br>Cliquez sur « Poser » ou clic droit sur la carte.</div>`
+          : list.map(a => `
+            <div class="flex items-center gap-1.5 bg-slate-950/80 border border-slate-800 rounded-xl px-2 py-1.5 text-[11px]">
+              <input type="checkbox" class="ann-print-chk w-3.5 h-3.5 accent-amber-500 cursor-pointer shrink-0" data-id="${this._escapeHtml(a.id)}" ${a.print !== false ? 'checked' : ''} title="Inclure dans l'impression PDF" />
+              <span class="w-2.5 h-2.5 rounded-full shrink-0 border border-white/60" style="background:${this._escapeHtml(a.color)}"></span>
+              <button type="button" class="ann-focus-btn flex-1 text-left truncate font-semibold text-slate-100 hover:text-amber-300 cursor-pointer" data-id="${this._escapeHtml(a.id)}" title="${this._escapeHtml(a.text)}">${this._escapeHtml(a.text)}</button>
+              <button type="button" class="ann-edit-btn text-slate-400 hover:text-sky-300 px-1 cursor-pointer" data-id="${this._escapeHtml(a.id)}" title="Modifier">✏️</button>
+              <button type="button" class="ann-del-btn text-slate-400 hover:text-rose-400 px-1 cursor-pointer" data-id="${this._escapeHtml(a.id)}" title="Supprimer">✕</button>
+            </div>
+          `).join('')}
+      </div>
+
+      <div class="mt-2 pt-1.5 border-t border-slate-800 text-[10px] text-slate-400 flex items-center justify-between">
+        <span>🖨️ Imprimées en PDF : <strong class="text-amber-300">${printableCount}/${list.length}</strong></span>
+        <span>Glisser = déplacer</span>
+      </div>
+    `;
+
+    panel.querySelector('#btn-close-annotations-panel')?.addEventListener('click', () => {
+      panel.classList.add('hidden');
+      if (this.annotationModeActive) this.toggleAnnotationMode(false);
+    });
+    panel.querySelector('#btn-toggle-add-annotation-mode')?.addEventListener('click', () => this.toggleAnnotationMode());
+    panel.querySelector('#btn-clear-all-annotations')?.addEventListener('click', () => this.clearAllMapAnnotations());
+
+    panel.querySelectorAll('.ann-print-chk').forEach(chk => {
+      chk.addEventListener('change', () => {
+        const id = chk.getAttribute('data-id');
+        const ann = this.mapAnnotations.find(x => x.id === id);
+        if (ann) {
+          ann.print = chk.checked;
+          this._saveMapAnnotations();
+          this._renderAllMapAnnotations();
+          this._renderAnnotationListPanel();
+        }
+      });
+    });
+    panel.querySelectorAll('.ann-focus-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const ann = this.mapAnnotations.find(x => x.id === b.getAttribute('data-id'));
+        if (ann && this.map) {
+          this.map.panTo([ann.lat, ann.lon]);
+          if (ann.marker) ann.marker.openPopup();
+        }
+      });
+    });
+    panel.querySelectorAll('.ann-edit-btn').forEach(b => {
+      b.addEventListener('click', () => {
+        const ann = this.mapAnnotations.find(x => x.id === b.getAttribute('data-id'));
+        if (ann) this.openAnnotationModal({ lat: ann.lat, lon: ann.lon, existingAnnotation: ann });
+      });
+    });
+    panel.querySelectorAll('.ann-del-btn').forEach(b => {
+      b.addEventListener('click', () => this.deleteMapAnnotation(b.getAttribute('data-id')));
+    });
+  }
+
+  openAnnotationModal({ lat, lon, existingAnnotation = null }) {
+    const old = document.getElementById('modal-map-annotation');
+    if (old) old.remove();
+
+    const colors = ['#dc2626', '#1d4ed8', '#059669', '#d97706', '#7c3aed', '#0f172a'];
+    let selectedColor = existingAnnotation ? (existingAnnotation.color || '#dc2626') : '#dc2626';
+    let selectedSize = existingAnnotation ? (existingAnnotation.fontSize || 'md') : 'md';
+    const initialText = existingAnnotation ? (existingAnnotation.text || '') : '';
+    const initialPrint = existingAnnotation ? (existingAnnotation.print !== false) : true;
+
+    const modal = document.createElement('div');
+    modal.id = 'modal-map-annotation';
+    modal.className = 'fixed inset-0 z-[10000] flex items-center justify-center p-4 bg-slate-950/75 backdrop-blur-sm';
+    modal.innerHTML = `
+      <div class="bg-slate-900 border-2 border-amber-400 rounded-2xl shadow-2xl p-5 max-w-md w-full text-white">
+        <div class="flex items-center justify-between pb-2.5 mb-3 border-b border-slate-800">
+          <h3 class="text-base font-black text-amber-300 flex items-center gap-2">
+            <span>📝</span> <span>${existingAnnotation ? 'Modifier l\'annotation' : 'Ajouter une annotation'}</span>
+          </h3>
+          <button id="btn-ann-modal-close" type="button" class="text-slate-400 hover:text-white text-lg font-bold px-2 py-0.5 rounded-lg hover:bg-slate-800 cursor-pointer">✕</button>
+        </div>
+
+        <label for="input-annotation-text" class="block text-xs font-bold text-slate-300 mb-1">Texte sur la carte :</label>
+        <textarea id="input-annotation-text" rows="2" maxlength="180" placeholder="Ex : Point d'eau fermé, Raccourci balisé, Attention chiens..."
+          class="w-full px-3 py-2 rounded-xl bg-slate-800 border border-slate-700 text-white placeholder-slate-400 text-sm font-semibold focus:outline-none focus:border-amber-400 mb-3">${this._escapeHtml(initialText)}</textarea>
+
+        <div class="flex items-center justify-between gap-3 mb-3 flex-wrap">
+          <div>
+            <div class="text-[11px] font-bold text-slate-400 mb-1">Couleur :</div>
+            <div id="ann-color-swatches" class="flex items-center gap-1.5">
+              ${colors.map(c => `<button type="button" data-color="${c}" class="w-6 h-6 rounded-full border-2 cursor-pointer transition-transform hover:scale-110 ${c === selectedColor ? 'border-white scale-110 ring-2 ring-amber-300' : 'border-slate-700'}" style="background:${c}"></button>`).join('')}
+            </div>
+          </div>
+          <div>
+            <div class="text-[11px] font-bold text-slate-400 mb-1">Taille :</div>
+            <div id="ann-size-btns" class="flex items-center gap-1">
+              ${[['sm', 'Petite'], ['md', 'Moyenne'], ['lg', 'Grande']].map(([k, lbl]) => `
+                <button type="button" data-size="${k}" class="px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${k === selectedSize ? 'bg-amber-500 text-white border-amber-300' : 'bg-slate-800 text-slate-300 border-slate-700'}">${lbl}</button>
+              `).join('')}
+            </div>
+          </div>
+        </div>
+
+        <label class="flex items-center gap-2 cursor-pointer bg-slate-800/80 px-3 py-2 rounded-xl border border-slate-700 mb-4 text-xs">
+          <input type="checkbox" id="input-annotation-print" ${initialPrint ? 'checked' : ''} class="w-4 h-4 accent-amber-500 cursor-pointer" />
+          <span class="font-bold text-amber-200">🖨️ Inclure cette annotation dans l'impression PDF</span>
+        </label>
+
+        <div class="flex items-center justify-end gap-2 pt-2 border-t border-slate-800">
+          <button id="btn-ann-modal-cancel" type="button" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-bold cursor-pointer">Annuler</button>
+          <button id="btn-ann-modal-save" type="button" class="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-black shadow-lg cursor-pointer">✓ Enregistrer</button>
+        </div>
+      </div>
+    `;
+    document.body.appendChild(modal);
+
+    const ta = modal.querySelector('#input-annotation-text');
+    setTimeout(() => { if (ta) { ta.focus(); ta.select(); } }, 40);
+
+    modal.querySelectorAll('#ann-color-swatches button').forEach(b => {
+      b.addEventListener('click', () => {
+        selectedColor = b.getAttribute('data-color');
+        modal.querySelectorAll('#ann-color-swatches button').forEach(o => {
+          o.className = `w-6 h-6 rounded-full border-2 cursor-pointer transition-transform hover:scale-110 ${o === b ? 'border-white scale-110 ring-2 ring-amber-300' : 'border-slate-700'}`;
+        });
+      });
+    });
+
+    modal.querySelectorAll('#ann-size-btns button').forEach(b => {
+      b.addEventListener('click', () => {
+        selectedSize = b.getAttribute('data-size');
+        modal.querySelectorAll('#ann-size-btns button').forEach(o => {
+          o.className = `px-2 py-1 rounded-lg text-[11px] font-bold cursor-pointer border ${o === b ? 'bg-amber-500 text-white border-amber-300' : 'bg-slate-800 text-slate-300 border-slate-700'}`;
+        });
+      });
+    });
+
+    const close = () => modal.remove();
+    const save = () => {
+      const txt = (ta?.value || '').trim();
+      if (!txt) {
+        if (ta) ta.focus();
+        return;
+      }
+      const printVal = !!modal.querySelector('#input-annotation-print')?.checked;
+      this._upsertAnnotation({
+        id: existingAnnotation ? existingAnnotation.id : null,
+        lat,
+        lon,
+        text: txt,
+        color: selectedColor,
+        fontSize: selectedSize,
+        print: printVal
+      });
+      close();
+      if (this.annotationModeActive) {
+        this.toggleAnnotationMode(false);
+      }
+    };
+
+    modal.querySelector('#btn-ann-modal-close')?.addEventListener('click', close);
+    modal.querySelector('#btn-ann-modal-cancel')?.addEventListener('click', close);
+    modal.querySelector('#btn-ann-modal-save')?.addEventListener('click', save);
+    modal.addEventListener('click', (ev) => { if (ev.target === modal) close(); });
+    ta?.addEventListener('keydown', (ke) => {
+      if (ke.key === 'Enter' && !ke.shiftKey) {
+        ke.preventDefault();
+        save();
+      } else if (ke.key === 'Escape') {
+        ke.preventDefault();
+        close();
+      }
+    });
+  }
+
+  _upsertAnnotation({ id, lat, lon, text, color, fontSize, print }) {
+    if (!this.mapAnnotations) this.mapAnnotations = [];
+    let ann = id ? this.mapAnnotations.find(a => a.id === id) : null;
+    if (ann) {
+      ann.lat = Number(lat);
+      ann.lon = Number(lon);
+      ann.text = text;
+      ann.color = color;
+      ann.fontSize = fontSize;
+      ann.print = print !== false;
+    } else {
+      ann = {
+        id: 'ann_' + Date.now() + '_' + Math.random().toString(36).slice(2, 6),
+        lat: Number(lat),
+        lon: Number(lon),
+        text,
+        color: color || '#dc2626',
+        fontSize: fontSize || 'md',
+        print: print !== false,
+        marker: null
+      };
+      this.mapAnnotations.push(ann);
+    }
+    this._saveMapAnnotations();
+    this._renderAllMapAnnotations();
+    this._updateAnnotationButtonUI();
+    this._renderAnnotationListPanel(true);
+  }
+
+  deleteMapAnnotation(id) {
+    if (!this.mapAnnotations) return;
+    const idx = this.mapAnnotations.findIndex(a => a.id === id);
+    if (idx === -1) return;
+    const [removed] = this.mapAnnotations.splice(idx, 1);
+    if (removed && removed.marker && this.annotationLayer) {
+      try { this.annotationLayer.removeLayer(removed.marker); } catch (e) {}
+    }
+    this._saveMapAnnotations();
+    this._updateAnnotationButtonUI();
+    this._renderAnnotationListPanel();
+  }
+
+  clearAllMapAnnotations() {
+    if (this.annotationLayer) {
+      this.annotationLayer.clearLayers();
+    }
+    this.mapAnnotations = [];
+    this._saveMapAnnotations();
+    this._updateAnnotationButtonUI();
+    this._renderAnnotationListPanel();
+  }
+
+  _renderAllMapAnnotations() {
+    if (!this.map) return;
+    if (!this.annotationLayer) {
+      this.annotationLayer = L.layerGroup().addTo(this.map);
+    }
+    this.annotationLayer.clearLayers();
+    (this.mapAnnotations || []).forEach(ann => {
+      const fs = ann.fontSize === 'lg' ? '13px' : (ann.fontSize === 'sm' ? '10.5px' : '11.5px');
+      const noPrintTag = ann.print === false
+        ? `<span style="margin-left:4px;font-size:10px;opacity:0.8;" title="Non imprimée en PDF">🚫</span>`
+        : '';
+      const icon = L.divIcon({
+        className: 'map-free-annotation-pin',
+        html: `
+          <div style="position:relative; display:inline-flex; align-items:center; gap:5px; transform:translate(-6px, -50%); pointer-events:auto;">
+            <span style="width:11px; height:11px; border-radius:50%; background:${this._escapeHtml(ann.color)}; border:2px solid #ffffff; box-shadow:0 2px 5px rgba(0,0,0,0.45); flex-shrink:0;"></span>
+            <span style="background:rgba(255,255,255,0.95); color:#0f172a; border:2px solid ${this._escapeHtml(ann.color)}; border-radius:8px; padding:2px 7px; font-size:${fs}; font-weight:800; line-height:1.25; white-space:pre-wrap; max-width:210px; box-shadow:0 3px 10px rgba(15,23,42,0.28); cursor:grab;">${this._escapeHtml(ann.text)}${noPrintTag}</span>
+          </div>
+        `,
+        iconSize: [0, 0],
+        iconAnchor: [0, 0]
+      });
+
+      const m = L.marker([ann.lat, ann.lon], { draggable: true, icon, zIndexOffset: 850 });
+      m.on('dragend', (ev) => {
+        const pos = ev.target.getLatLng();
+        ann.lat = pos.lat;
+        ann.lon = pos.lng;
+        this._saveMapAnnotations();
+      });
+
+      const popEl = document.createElement('div');
+      popEl.style.cssText = 'font-family:sans-serif; min-width:190px; max-width:250px; padding:2px;';
+      popEl.innerHTML = `
+        <div style="font-weight:900; color:${this._escapeHtml(ann.color)}; font-size:12px; margin-bottom:4px;">📝 Annotation</div>
+        <div style="font-size:12px; color:#0f172a; font-weight:700; margin-bottom:6px; white-space:pre-wrap;">${this._escapeHtml(ann.text)}</div>
+        <div style="display:flex; flex-direction:column; gap:4px;">
+          <button type="button" class="ann-pop-print" style="background:${ann.print !== false ? '#ecfdf5' : '#fef2f2'}; color:${ann.print !== false ? '#047857' : '#b91c1c'}; border:1px solid ${ann.print !== false ? '#6ee7b7' : '#fca5a5'}; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:800; cursor:pointer;">
+            ${ann.print !== false ? '🖨️ Imprimée en PDF : OUI' : '🚫 Imprimée en PDF : NON'}
+          </button>
+          <div style="display:flex; gap:4px;">
+            <button type="button" class="ann-pop-edit" style="flex:1; background:#f1f5f9; color:#0f172a; border:1px solid #cbd5e1; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">✏️ Modifier</button>
+            <button type="button" class="ann-pop-del" style="background:#fee2e2; color:#b91c1c; border:1px solid #fca5a5; padding:4px 8px; border-radius:6px; font-size:11px; font-weight:700; cursor:pointer;">🗑️</button>
+          </div>
+        </div>
+      `;
+      popEl.querySelector('.ann-pop-print').addEventListener('click', () => {
+        ann.print = (ann.print === false);
+        this._saveMapAnnotations();
+        this._renderAllMapAnnotations();
+        this._renderAnnotationListPanel();
+      });
+      popEl.querySelector('.ann-pop-edit').addEventListener('click', () => {
+        m.closePopup();
+        this.openAnnotationModal({ lat: ann.lat, lon: ann.lon, existingAnnotation: ann });
+      });
+      popEl.querySelector('.ann-pop-del').addEventListener('click', () => {
+        m.closePopup();
+        this.deleteMapAnnotation(ann.id);
+      });
+
+      m.bindPopup(popEl);
+      ann.marker = m;
+      this.annotationLayer.addLayer(m);
+    });
   }
 }
 

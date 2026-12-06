@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.29';
-  window.MAPRANDO_CURRENT_DATE = '05/12/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.30';
+  window.MAPRANDO_CURRENT_DATE = '06/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.30',
+      date: '06/12/2026',
+      builds: 'v280',
+      title: 'Annotations libres sur la carte & case à cocher « Annotations » à l\'impression',
+      details: 'Ajout du bouton « 📝 Annoter » (et de l\'action « 📝 Ajouter une annotation ici » au clic droit sur la carte) pour écrire des textes libres déplaçables (avec couleur, taille, modification, suppression et option par annotation). Ajout d\'une case à cocher « Annotations » dans les deux fenêtres d\'impression (Fiche Randonnée et Imprimer une zone) pour décider de leur impression en PDF.'
+    },
     {
       version: 'α3.29',
       date: '05/12/2026',

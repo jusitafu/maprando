@@ -4033,6 +4033,11 @@ class AppController {
       const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
       const showWaypointsEl = document.getElementById('map-area-opt-waypoints');
       const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+      const showAnnotationsEl = document.getElementById('map-area-opt-annotations');
+      const showAnnotations = showAnnotationsEl ? !!showAnnotationsEl.checked : true;
+      const areaAnnotations = (window.MapManagerInstance && typeof window.MapManagerInstance.getPrintableAnnotations === 'function')
+        ? window.MapManagerInstance.getPrintableAnnotations()
+        : [];
       let areaWaypoints = [];
       if (tracksForExport && tracksForExport.length > 0) {
         tracksForExport.forEach(t => { if (t && Array.isArray(t.waypoints)) areaWaypoints.push(...t.waypoints); });
@@ -4061,6 +4066,8 @@ class AppController {
         corridorRadiusM: corridorRadiusM,
         showWaypoints: showWaypoints,
         waypoints: areaWaypoints,
+        showAnnotations: showAnnotations,
+        annotations: areaAnnotations,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -7228,6 +7235,11 @@ class AppController {
       const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
       const showWaypointsEl = document.getElementById('map-area-opt-waypoints');
       const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+      const showAnnotationsEl = document.getElementById('map-area-opt-annotations');
+      const showAnnotations = showAnnotationsEl ? !!showAnnotationsEl.checked : true;
+      const areaAnnotations = (window.MapManagerInstance && typeof window.MapManagerInstance.getPrintableAnnotations === 'function')
+        ? window.MapManagerInstance.getPrintableAnnotations()
+        : [];
       let areaWaypoints = [];
       if (tracksForExport && tracksForExport.length > 0) {
         tracksForExport.forEach(t => { if (t && Array.isArray(t.waypoints)) areaWaypoints.push(...t.waypoints); });
@@ -7256,6 +7268,8 @@ class AppController {
         corridorRadiusM: corridorRadiusM,
         showWaypoints: showWaypoints,
         waypoints: areaWaypoints,
+        showAnnotations: showAnnotations,
+        annotations: areaAnnotations,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -10423,6 +10437,11 @@ class AppController {
       const trackFraming = (hasActiveTrack && framingEl) ? (framingEl.value || 'standard') : 'standard';
       const showWaypointsEl = document.getElementById('map-area-opt-waypoints');
       const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+      const showAnnotationsEl = document.getElementById('map-area-opt-annotations');
+      const showAnnotations = showAnnotationsEl ? !!showAnnotationsEl.checked : true;
+      const areaAnnotations = (window.MapManagerInstance && typeof window.MapManagerInstance.getPrintableAnnotations === 'function')
+        ? window.MapManagerInstance.getPrintableAnnotations()
+        : [];
       let areaWaypoints = [];
       if (tracksForExport && tracksForExport.length > 0) {
         tracksForExport.forEach(t => { if (t && Array.isArray(t.waypoints)) areaWaypoints.push(...t.waypoints); });
@@ -10451,6 +10470,8 @@ class AppController {
         corridorRadiusM: corridorRadiusM,
         showWaypoints: showWaypoints,
         waypoints: areaWaypoints,
+        showAnnotations: showAnnotations,
+        annotations: areaAnnotations,
         hike: hikeForTrack,
         tracks: tracksForExport,
         bearings: (window.MapManagerInstance && window.MapManagerInstance.bearingMeasurements) ? window.MapManagerInstance.bearingMeasurements : []
@@ -10644,6 +10665,11 @@ class AppController {
     const trackFraming = framingEl ? (framingEl.value || 'standard') : 'standard';
     const showWaypointsEl = document.getElementById('opt-pdf-waypoints');
     const showWaypoints = showWaypointsEl ? !!showWaypointsEl.checked : true;
+    const showAnnotationsEl = document.getElementById('opt-pdf-annotations');
+    const showAnnotations = showAnnotationsEl ? !!showAnnotationsEl.checked : true;
+    const pdfAnnotations = (window.MapManagerInstance && typeof window.MapManagerInstance.getPrintableAnnotations === 'function')
+      ? window.MapManagerInstance.getPrintableAnnotations()
+      : [];
     const corridorEl = document.getElementById('opt-pdf-corridor-radius');
     const corridorRadiusM = corridorEl ? (parseInt(corridorEl.value, 10) || 350) : 350;
 
@@ -10688,6 +10714,8 @@ class AppController {
           trackWidthScale: trackWidthScale,
           trackOpacity: trackOpacity,
           showWaypoints: showWaypoints,
+          showAnnotations: showAnnotations,
+          annotations: pdfAnnotations,
           trackFraming: trackFraming,
           corridorRadiusM: corridorRadiusM
         });

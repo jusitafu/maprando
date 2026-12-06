@@ -3325,6 +3325,71 @@ static async exportFichePDF(hike, options = {}) {
 
     
     // =========================================================================
+    // ANNOTATIONS LIBRES SUR LE FOND DE CARTE PDF (case « Annotations »)
+    // =========================================================================
+    if (options && options.showAnnotations === true) {
+      const annList = Array.isArray(options.annotations)
+        ? options.annotations
+        : ((typeof window !== 'undefined' && window.MapManagerInstance && typeof window.MapManagerInstance.getPrintableAnnotations === 'function')
+            ? window.MapManagerInstance.getPrintableAnnotations()
+            : []);
+
+      annList.forEach((ann) => {
+        if (!ann || ann.print === false || !ann.text || !String(ann.text).trim()) return;
+        const pix = latLonToPixel(Number(ann.lat), Number(ann.lon != null ? ann.lon : ann.lng));
+        if (!pix || pix.x < -20 || pix.y < -20 || pix.x > imgWidth + 20 || pix.y > imgHeight + 20) return;
+
+        const color = ann.color || '#dc2626';
+        const scaleMult = ann.fontSize === 'lg' ? 1.25 : (ann.fontSize === 'sm' ? 0.85 : 1.0);
+        const fontPx = Math.max(11, Math.round((imgWidth / 135) * scaleMult));
+        const dotRad = Math.max(5, Math.round(imgWidth / 240));
+        const lines = String(ann.text).trim().split(/\r?\n/).slice(0, 4);
+
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.font = `bold ${fontPx}px Arial, sans-serif`;
+        const maxLineW = Math.max(...lines.map(l => ctx.measureText(l).width), 24);
+        const padX = 9;
+        const padY = 5;
+        const lineH = fontPx * 1.28;
+        const boxW = maxLineW + padX * 2;
+        const boxH = lines.length * lineH + padY * 2;
+
+        let boxX = pix.x + dotRad + 5;
+        if (boxX + boxW > imgWidth - 4) boxX = Math.max(4, pix.x - dotRad - 5 - boxW);
+        let boxY = Math.max(4, Math.min(imgHeight - boxH - 4, pix.y - boxH / 2));
+
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
+        ctx.strokeStyle = color;
+        ctx.lineWidth = Math.max(2, imgWidth / 520);
+        ctx.beginPath();
+        if (ctx.roundRect) {
+          ctx.roundRect(boxX, boxY, boxW, boxH, 6);
+        } else {
+          ctx.rect(boxX, boxY, boxW, boxH);
+        }
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = '#0f172a';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        lines.forEach((line, li) => {
+          ctx.fillText(line, boxX + padX, boxY + padY + lineH * (li + 0.5));
+        });
+
+        ctx.beginPath();
+        ctx.arc(pix.x, pix.y, dotRad, 0, Math.PI * 2);
+        ctx.fillStyle = color;
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.strokeStyle = '#ffffff';
+        ctx.stroke();
+        ctx.restore();
+      });
+    }
+
+    // =========================================================================
     // DESSIN VECTORIEL DES LIGNES DE CAP (1 A 3 CAPS SIMULTANES SUR LE FOND DE CARTE PDF)
     // =========================================================================
     // =========================================================================
