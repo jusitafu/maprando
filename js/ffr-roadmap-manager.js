@@ -50,17 +50,17 @@ class FfrRoadmapManager {
     this.calibratedPoints = [];
     this.startTime = "09:30:00";
     this.refSpeed = 3.2; // km/h (repli si mode fixe)
-    this.useSlopeSpeedModel = true; // Profil de vitesses mesurées selon la pente (3 GPX réels)
+    this.useSlopeSpeedModel = true; // Profil de vitesses mesurées selon la pente (5 GPX réels)
     this.slopeSpeedProfile = [
-      { label: '+0 % à +5 %',   min: 0,    max: 5,    speed: 4.14 },
-      { label: '+5 % à +10 %',  min: 5,    max: 10,   speed: 3.99 },
-      { label: '+10 % à +15 %', min: 10,   max: 15,   speed: 3.55 },
+      { label: '+0 % à +5 %',   min: 0,    max: 5,    speed: 3.83 },
+      { label: '+5 % à +10 %',  min: 5,    max: 10,   speed: 3.93 },
+      { label: '+10 % à +15 %', min: 10,   max: 15,   speed: 3.51 },
       { label: '+15 % à +20 %', min: 15,   max: 20,   speed: 3.03 },
-      { label: '> +20 %',       min: 20,   max: 999,  speed: 2.39 },
-      { label: '0 % à -5 %',    min: -5,   max: 0,    speed: 4.42 },
-      { label: '-5 % à -10 %',  min: -10,  max: -5,   speed: 4.45 },
-      { label: '-10 % à -15 %', min: -15,  max: -10,  speed: 3.96 },
-      { label: '-15 % à -20 %', min: -20,  max: -15,  speed: 3.40 },
+      { label: '> +20 %',       min: 20,   max: 999,  speed: 2.40 },
+      { label: '0 % à -5 %',    min: -5,   max: 0,    speed: 4.03 },
+      { label: '-5 % à -10 %',  min: -10,  max: -5,   speed: 4.06 },
+      { label: '-10 % à -15 %', min: -15,  max: -10,  speed: 3.70 },
+      { label: '-15 % à -20 %', min: -20,  max: -15,  speed: 3.20 },
       { label: '< -20 %',       min: -999, max: -20,  speed: 2.59 }
     ];
     this.animatorName = "";
@@ -998,7 +998,7 @@ class FfrRoadmapManager {
             <span class="text-slate-500 text-[10px]">km/h</span>
           </div>
 
-          <button id="btn-ffr-slope-speeds" type="button" class="px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border ${this.useSlopeSpeedModel ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400 shadow-sm' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'}" title="Appliquer vos vitesses moyennes selon la pente (0-5%: 4.14 | 5-10%: 3.99 | 10-15%: 3.55 | 15-20%: 3.03 | >20%: 2.39 ; descente 0/-5%: 4.42 | -5/-10%: 4.45 | -10/-15%: 3.96 | -15/-20%: 3.40 | <-20%: 2.59 km/h)">
+          <button id="btn-ffr-slope-speeds" type="button" class="px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border ${this.useSlopeSpeedModel ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400 shadow-sm' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'}" title="Appliquer vos vitesses moyennes selon la pente (0-5%: 3.83 | 5-10%: 3.93 | 10-15%: 3.51 | 15-20%: 3.03 | >20%: 2.40 ; descente 0/-5%: 4.03 | -5/-10%: 4.06 | -10/-15%: 3.70 | -15/-20%: 3.20 | <-20%: 2.59 km/h)">
             <span>📊</span> <span>Vitesses pente</span>
           </button>
 

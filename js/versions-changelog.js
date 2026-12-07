@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.32';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.33';
   window.MAPRANDO_CURRENT_DATE = '07/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.33',
+      date: '07/12/2026',
+      builds: 'v283',
+      title: 'Affinage des vitesses moyennes par tranche de pente FFR sur 5 GPX',
+      details: 'Ajustement du profil réel de vitesses selon la pente sur la base de 5 traces GPX (87,4 km / 23,3 h) : montée 3,83 / 3,93 / 3,51 / 3,03 / 2,40 km/h ; descente 4,03 / 4,06 / 3,70 / 3,20 / 2,59 km/h pour le calcul automatique du Tableau de Marche FFRandonnée.'
+    },
     {
       version: 'α3.32',
       date: '07/12/2026',
