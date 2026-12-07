@@ -7458,6 +7458,14 @@ class MapManager {
       if (count > 0) clearBtn.classList.remove('hidden');
       else clearBtn.classList.add('hidden');
     }
+    const expGeoBtn = document.getElementById('btn-cadastre-export-geojson');
+    const expCsvBtn = document.getElementById('btn-cadastre-export-csv');
+    [expGeoBtn, expCsvBtn].forEach(b => {
+      if (!b) return;
+      b.disabled = count === 0;
+      b.classList.toggle('opacity-40', count === 0);
+      b.classList.toggle('pointer-events-none', count === 0);
+    });
 
     // Mise à jour de la liste
     if (listContainer) {
@@ -7564,6 +7572,275 @@ class MapManager {
         totalBox.classList.add('hidden');
       }
     }
+  }
+
+  /**
+   * Affiche un message temporaire dans le panneau Cadastre
+   */
+  showCadastreListFeedback(msg, isError = false) {
+    const fb = document.getElementById('cadastre-search-feedback');
+    if (!fb) return;
+    fb.textContent = msg;
+    fb.className = isError
+      ? 'text-[11px] leading-tight text-rose-400 font-semibold mt-1'
+      : 'text-[11px] leading-tight text-emerald-400 font-semibold mt-1';
+    fb.classList.remove('hidden');
+  }
+
+  /**
+   * Génère un horodatage YYYYMMDD_HHMM pour les fichiers exportés
+   */
+  _getCadastreExportTimestamp() {
+    const d = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}`;
+  }
+
+  /**
+   * Déclenche le téléchargement d'un Blob côté navigateur
+   */
+  _downloadCadastreBlob(content, mimeType, filename) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => {
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    }, 100);
+  }
+
+  /**
+   * Exporte la liste des parcelles sélectionnées au format GeoJSON ré-ouvrable
+   */
+  exportSavedCadastreGeoJson() {
+    if (!this.savedCadastreParcels || this.savedCadastreParcels.length === 0) {
+      this.showCadastreListFeedback('⚠️ Aucune parcelle à exporter.', true);
+      return;
+    }
+    const geojson = {
+      type: 'FeatureCollection',
+      metadata: {
+        app: 'Map & Rando',
+        type: 'cadastre-parcels',
+        exportedAt: new Date().toISOString(),
+        count: this.savedCadastreParcels.length
+      },
+      features: this.savedCadastreParcels.map(p => ({
+        type: 'Feature',
+        geometry: p.geometry || null,
+        properties: {
+          idu: p.idu || '',
+          nom_com: p.nom_com || '',
+          code_dep: p.code_dep || '',
+          code_insee: p.code_insee || '',
+          section: p.section || '',
+          numero: p.numero || '',
+          contenance: p.contenance != null ? Number(p.contenance) : null,
+          feuille: p.feuille || null,
+          color: p.color || '#f97316',
+          visible: p.visible !== false
+        }
+      }))
+    };
+    const filename = `parcelles_cadastre_${this._getCadastreExportTimestamp()}.geojson`;
+    this._downloadCadastreBlob(JSON.stringify(geojson, null, 2), 'application/geo+json;charset=utf-8', filename);
+    this.showCadastreListFeedback(`💾 ${this.savedCadastreParcels.length} parcelle(s) exportée(s) (${filename}).`);
+  }
+
+  /**
+   * Exporte le tableau des parcelles et surfaces au format CSV (compatible Excel FR)
+   */
+  exportSavedCadastreCsv() {
+    if (!this.savedCadastreParcels || this.savedCadastreParcels.length === 0) {
+      this.showCadastreListFeedback('⚠️ Aucune parcelle à exporter en CSV.', true);
+      return;
+    }
+    const esc = (v) => {
+      const s = v == null ? '' : String(v);
+      return /[;"\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    };
+    const headers = ['Commune', 'Code INSEE', 'Section', 'Numéro', 'IDU', 'Feuille', 'Surface (m²)', 'Surface (ha)', 'Couleur', 'Visible'];
+    const rows = [headers.join(';')];
+    let totalM2 = 0;
+
+    this.savedCadastreParcels.forEach(p => {
+      const m2 = p.contenance != null ? Number(p.contenance) : 0;
+      totalM2 += m2;
+      const ha = m2 > 0 ? (m2 / 10000).toFixed(4).replace('.', ',') : '';
+      rows.push([
+        esc(p.nom_com || ''),
+        esc(p.code_insee || ''),
+        esc(p.section || ''),
+        esc(p.numero || ''),
+        esc(p.idu || ''),
+        esc(p.feuille || ''),
+        m2 > 0 ? m2 : '',
+        ha,
+        esc(p.color || '#f97316'),
+        p.visible !== false ? 'Oui' : 'Non'
+      ].join(';'));
+    });
+
+    const totalHa = (totalM2 / 10000).toFixed(4).replace('.', ',');
+    rows.push(['TOTAL', '', '', '', `${this.savedCadastreParcels.length} parcelle(s)`, '', totalM2, totalHa, '', ''].join(';'));
+
+    const filename = `parcelles_cadastre_${this._getCadastreExportTimestamp()}.csv`;
+    this._downloadCadastreBlob('\uFEFF' + rows.join('\r\n'), 'text/csv;charset=utf-8', filename);
+    this.showCadastreListFeedback(`📊 Tableau CSV exporté (${filename}).`);
+  }
+
+  /**
+   * Ouvre le sélecteur de fichier pour ré-importer une liste de parcelles
+   */
+  triggerCadastreImport() {
+    const input = document.getElementById('cadastre-import-file-input');
+    if (!input) return;
+    input.value = '';
+    input.click();
+  }
+
+  /**
+   * Normalise une entrée GeoJSON Feature ou objet parcelle brut vers le format interne
+   */
+  _normalizeImportedParcel(item, fallbackIdx) {
+    if (!item || typeof item !== 'object') return null;
+    const isFeature = item.type === 'Feature' && item.properties;
+    const props = isFeature ? item.properties : item;
+    const geometry = isFeature ? item.geometry : item.geometry;
+    if (!geometry || !geometry.type || !geometry.coordinates) return null;
+
+    const palette = MapManager.CADASTRE_PALETTE || ['#f97316'];
+    const section = String(props.section || '—').trim();
+    const numero = String(props.numero || '—').trim();
+    const codeInsee = String(props.code_insee || '').trim();
+    const idu = String(props.idu || `${codeInsee}${section}${numero}` || `IMP-${fallbackIdx}`).trim();
+
+    return {
+      idu,
+      nom_com: String(props.nom_com || props.commune || 'Commune inconnue'),
+      code_dep: String(props.code_dep || (codeInsee ? codeInsee.slice(0, 2) : '')),
+      code_insee: codeInsee,
+      section,
+      numero,
+      contenance: props.contenance != null && !isNaN(Number(props.contenance)) ? Number(props.contenance) : null,
+      feuille: props.feuille || null,
+      color: props.color || palette[fallbackIdx % palette.length],
+      visible: props.visible !== false,
+      geometry
+    };
+  }
+
+  /**
+   * Traite le fichier .geojson / .json sélectionné pour ré-afficher les parcelles
+   */
+  async handleCadastreImportFile(event) {
+    const file = event?.target?.files?.[0];
+    if (!file) return;
+
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const rawItems = Array.isArray(parsed)
+        ? parsed
+        : (parsed && parsed.type === 'FeatureCollection' && Array.isArray(parsed.features) ? parsed.features : null);
+
+      if (!rawItems) {
+        this.showCadastreListFeedback('⚠️ Format invalide : utilisez un fichier .geojson ou .json exporté.', true);
+        return;
+      }
+
+      const normalized = rawItems
+        .map((it, i) => this._normalizeImportedParcel(it, i))
+        .filter(Boolean);
+
+      if (normalized.length === 0) {
+        this.showCadastreListFeedback('⚠️ Aucune parcelle avec géométrie valide trouvée dans ce fichier.', true);
+        return;
+      }
+
+      if (this.savedCadastreParcels.length > 0) {
+        this._pendingCadastreImport = normalized;
+        const choiceBox = document.getElementById('cadastre-import-choice');
+        const choiceText = document.getElementById('cadastre-import-choice-text');
+        if (choiceText) {
+          choiceText.textContent = `${normalized.length} parcelle(s) dans « ${file.name} ». Que faire avec la liste actuelle ?`;
+        }
+        if (choiceBox) choiceBox.classList.remove('hidden');
+      } else {
+        this._commitCadastreImport(normalized, 'replace');
+      }
+    } catch (err) {
+      console.warn('Erreur import parcelles:', err);
+      this.showCadastreListFeedback('⚠️ Impossible de lire ce fichier de parcelles.', true);
+    }
+  }
+
+  /**
+   * Applique le choix utilisateur (Remplacer / Fusionner / Annuler) lors d'un import
+   */
+  applyPendingCadastreImport(mode) {
+    const choiceBox = document.getElementById('cadastre-import-choice');
+    if (choiceBox) choiceBox.classList.add('hidden');
+
+    const pending = this._pendingCadastreImport;
+    this._pendingCadastreImport = null;
+    if (!pending || mode === 'cancel') return;
+
+    this._commitCadastreImport(pending, mode);
+  }
+
+  /**
+   * Enregistre, affiche sur la carte et cadre la vue sur les parcelles importées
+   */
+  _commitCadastreImport(importedParcels, mode) {
+    let nextList = mode === 'merge' ? [...this.savedCadastreParcels] : [];
+    const seen = new Set(nextList.map(p => p.idu));
+    let addedCount = 0;
+
+    for (const p of importedParcels) {
+      if (nextList.length >= 50) break;
+      if (mode === 'merge' && seen.has(p.idu)) continue;
+      seen.add(p.idu);
+      nextList.push(p);
+      addedCount++;
+    }
+
+    this.savedCadastreParcels = nextList.slice(0, 50);
+    this.saveSavedCadastreParcels();
+
+    // S'assurer que la couche Cadastre est active pour que les polygones soient visibles
+    if (this.map && this.cadastreLayer && !this.map.hasLayer(this.cadastreLayer)) {
+      this.cadastreLayer.addTo(this.map);
+    }
+
+    this.renderSavedParcels();
+    this.updateSavedParcelsUi();
+
+    // Centrer la carte sur l'ensemble des parcelles visibles importées
+    if (this.map && this.savedParcelsLayerGroup) {
+      try {
+        const layers = this.savedParcelsLayerGroup.getLayers();
+        if (layers.length > 0) {
+          const group = L.featureGroup(layers);
+          const bounds = group.getBounds();
+          if (bounds.isValid()) {
+            this.map.fitBounds(bounds, { padding: [50, 50], maxZoom: 18 });
+          }
+        }
+      } catch (e) {
+        console.warn('Cadastre fitBounds import error:', e);
+      }
+    }
+
+    const cappedMsg = importedParcels.length > 50 ? ' (plafonné à 50 max)' : '';
+    const msg = mode === 'merge'
+      ? `📂 ${addedCount} parcelle(s) ajoutée(s) à votre liste${cappedMsg}.`
+      : `📂 ${this.savedCadastreParcels.length} parcelle(s) ré-affichée(s) sur la carte${cappedMsg}.`;
+    this.showCadastreListFeedback(msg);
   }
 
 

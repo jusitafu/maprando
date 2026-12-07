@@ -363,14 +363,14 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>GUIDE OFFICIEL DE L'UTILISATEUR</div>
     </div>
 
     <div class="page-body">
       <div style="text-align: center; margin-top: 6pt; margin-bottom: 8pt;">
-        <div class="badge badge-green" style="font-size: 8pt; padding: 2px 10px; margin-bottom: 4pt;">MANUEL TECHNIQUE OFFICIEL • VERSION α3.34 (07/12/2026) • ÉDITION 2026</div>
+        <div class="badge badge-green" style="font-size: 8pt; padding: 2px 10px; margin-bottom: 4pt;">MANUEL TECHNIQUE OFFICIEL • VERSION α3.35 (07/12/2026) • ÉDITION 2026</div>
         <h1 style="font-size: 18pt; margin-bottom: 2pt; color: #047857;">Map &amp; Rando by {jld_img_h1}JLDApps</h1>
         <div style="font-size: 10.5pt; font-weight: 700; color: #0369a1; margin-bottom: 4pt;">Mode d'Emploi Détaillé de l'Application</div>
         <p style="text-align: center; max-width: 480pt; margin: 0 auto; color: #475569; font-size: 8.5pt;">
@@ -502,7 +502,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 1 • ÉCRAN D'ACCUEIL</div>
     </div>
@@ -554,7 +554,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 2 • CARTOTHÈQUE OFFICIELLE</div>
     </div>
@@ -584,7 +584,7 @@ html_content = f"""<!DOCTYPE html>
       <h3>Fonds Mondiaux, Cadastre &amp; Surcouches Officielles</h3>
       <ul>
         <li><strong>Imagerie Satellite HD &amp; OpenTopoMap :</strong> photographies aériennes haute résolution et sentiers balisés mondiaux.</li>
-        <li><strong>📐 Cadastre officiel &amp; Gestionnaire de Parcelles (50 max) :</strong> surcouche transparente Parcellaire Express &amp; Sections IGN. Un clic sur une parcelle surligne son contour et ouvre sa fiche d'information déplaçable et minimisable (Section, Numéro, Commune, Surface m², référence IDU, GPS). Le menu dédié « Parcelles (X/50) » (visible si la couche est cochée) permet de rechercher une parcelle (commune avec suggestion, section, n°) ou de l'ajouter au clic sur la carte, de colorier chaque parcelle parmi 8 teintes personnalisées, d'activer/masquer sa vue (👁️), de la centrer (🎯) et de suivre la surface cumulée totale.</li>
+        <li><strong>📐 Cadastre officiel &amp; Gestionnaire de Parcelles (50 max) :</strong> surcouche transparente Parcellaire Express &amp; Sections IGN. Un clic sur une parcelle surligne son contour et ouvre sa fiche d'information déplaçable et minimisable (Section, Numéro, Commune, Surface m², référence IDU, GPS). Le menu dédié « Parcelles (X/50) » (visible si la couche est cochée) permet de rechercher une parcelle (commune avec suggestion, section, n°) ou de l'ajouter au clic sur la carte, de colorier chaque parcelle parmi 8 teintes personnalisées, d'activer/masquer sa vue (👁️), de la centrer (🎯), de suivre la surface cumulée totale, ainsi que d'exporter la liste (.geojson / .csv Excel) et de l'ouvrir pour ré-afficher les parcelles.</li>
         <li><strong>🗺️ Limites des Feuilles Papier TOP 25 :</strong> contours bleus officiels avec nom, référence et millésime d'édition papier IGN.</li>
       </ul>
     </div>
@@ -602,7 +602,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 3 • CARTE DES CALANQUES</div>
     </div>
@@ -645,7 +645,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 4 • BANDEAU HUD & REPERES</div>
     </div>
@@ -685,7 +685,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 5 • RECHERCHE UNIVERSELLE</div>
     </div>
@@ -730,7 +730,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 6 • OUTILS DE MESURE</div>
     </div>
@@ -776,7 +776,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 7 • MULTI-TRACES GPX</div>
     </div>
@@ -823,7 +823,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 8 • PENTES &amp; FUSION DE TRACES GPX</div>
     </div>
@@ -884,7 +884,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 9 • CRÉATEUR D'ITINÉRAIRE GPX</div>
     </div>
@@ -940,7 +940,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 10 • MODIFICATION DE TRACE GPX</div>
     </div>
@@ -983,7 +983,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 11 • PROFIL ALTIMÉTRIQUE</div>
     </div>
@@ -1033,7 +1033,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 12 • IMPRESSION HAUTE DÉFINITION</div>
     </div>
@@ -1076,7 +1076,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 13 • MODULE RANDONNER</div>
     </div>
@@ -1126,7 +1126,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 14 • GUIDES &amp; SAVOIRS</div>
     </div>
@@ -1172,7 +1172,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>CHAPITRE 15 • ÉTUDE COMPARATIVE DU MARCHÉ</div>
     </div>
@@ -1476,7 +1476,7 @@ html_content = f"""<!DOCTYPE html>
     <div class="page-header">
       <div class="brand">
         <span style="font-size: 11pt; line-height: 1;">🗺️</span>
-        <span>Map &amp; Rando α3.34 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
+        <span>Map &amp; Rando α3.35 (07/12/2026) • {jld_img_sm}JLDApps 2026</span>
       </div>
       <div>ANNEXE • GLOSSAIRE DES SIGLES &amp; ACRONYMES</div>
     </div>

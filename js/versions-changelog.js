@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.34';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.35';
   window.MAPRANDO_CURRENT_DATE = '07/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.35',
+      date: '07/12/2026',
+      builds: 'v285',
+      title: 'Export et ré-ouverture des listes de parcelles cadastrales (GeoJSON & CSV Excel)',
+      details: 'Ajout dans le panneau Parcelles Cadastre des boutons « 💾 Exporter » (.geojson avec géométries, couleurs et visibilité), « 📂 Ouvrir » (rechargement instantané sur la carte avec choix Remplacer ou Fusionner) et « 📊 CSV » (tableau récapitulatif des parcelles et surfaces compatible Excel).'
+    },
     {
       version: 'α3.34',
       date: '07/12/2026',
