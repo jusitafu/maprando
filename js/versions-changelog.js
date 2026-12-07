@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.33';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.34';
   window.MAPRANDO_CURRENT_DATE = '07/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.34',
+      date: '07/12/2026',
+      builds: 'v284',
+      title: 'Mise à jour du mode d\'emploi web et PDF',
+      details: 'Actualisation de la documentation utilisateur intégrée et du guide PDF.'
+    },
     {
       version: 'α3.33',
       date: '07/12/2026',
