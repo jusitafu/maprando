@@ -49,7 +49,20 @@ class FfrRoadmapManager {
     this.points = [];
     this.calibratedPoints = [];
     this.startTime = "09:30:00";
-    this.refSpeed = 3.2; // km/h
+    this.refSpeed = 3.2; // km/h (repli si mode fixe)
+    this.useSlopeSpeedModel = true; // Profil de vitesses mesurées selon la pente (3 GPX réels)
+    this.slopeSpeedProfile = [
+      { label: '+0 % à +5 %',   min: 0,    max: 5,    speed: 4.14 },
+      { label: '+5 % à +10 %',  min: 5,    max: 10,   speed: 3.99 },
+      { label: '+10 % à +15 %', min: 10,   max: 15,   speed: 3.55 },
+      { label: '+15 % à +20 %', min: 15,   max: 20,   speed: 3.03 },
+      { label: '> +20 %',       min: 20,   max: 999,  speed: 2.39 },
+      { label: '0 % à -5 %',    min: -5,   max: 0,    speed: 4.42 },
+      { label: '-5 % à -10 %',  min: -10,  max: -5,   speed: 4.45 },
+      { label: '-10 % à -15 %', min: -15,  max: -10,  speed: 3.96 },
+      { label: '-15 % à -20 %', min: -20,  max: -15,  speed: 3.40 },
+      { label: '< -20 %',       min: -999, max: -20,  speed: 2.59 }
+    ];
     this.animatorName = "";
     this.hikeName = "";
     this.miniMap = null;
@@ -818,6 +831,18 @@ class FfrRoadmapManager {
   // ÉTAPE 2 : TABLEAU DE MARCHE GÉNÉRÉ & PERSONNALISÉ
   // =========================================================================
 
+  getSpeedForSlope(pentePct) {
+    const p = Number(pentePct);
+    if (isNaN(p)) return this.refSpeed;
+    const list = this.slopeSpeedProfile || [];
+    for (const band of list) {
+      if (p >= band.min && p < band.max) {
+        return band.speed;
+      }
+    }
+    return this.refSpeed;
+  }
+
   generateRoadmapFromCalibratedPoints() {
     this.reorderCalibratedPoints();
 
@@ -866,13 +891,18 @@ class FfrRoadmapManager {
         }
       }
 
+      const computedSpeed = (pt.manualSpeed && pt.vitesse > 0)
+        ? pt.vitesse
+        : (this.useSlopeSpeedModel ? this.getSpeedForSlope(pentePct) : (pt.vitesse || this.refSpeed));
+
       roadmapPoints.push({
         num: i,
         designation: pt.designation || (isStart ? 'Départ' : (isEnd ? 'Arrivée' : 'Point ' + i)),
         azimuth: exitAzimuth,
         altitude: Math.round(pt.ele),
         distTroncon: distTroncon,
-        vitesse: pt.vitesse || this.refSpeed, // 3.2 km/h pré-rempli
+        vitesse: computedSpeed,
+        manualSpeed: !!pt.manualSpeed,
         pause: pt.pause !== undefined ? pt.pause : (isStart || isEnd ? 0 : 10), // 10 mn pré-rempli
         deniveleTroncon: deniveleTroncon,
         pentePct: pentePct,
@@ -910,7 +940,9 @@ class FfrRoadmapManager {
       } else {
         const vit = p.vitesse > 0 ? p.vitesse : this.refSpeed;
         const tempsMarcheMin = (p.distTroncon / vit) * 60;
-        const tempsDPlusMin = (p.deniveleTroncon > 0) ? (p.deniveleTroncon / 300) * 60 : 0;
+        const tempsDPlusMin = (this.useSlopeSpeedModel && !p.manualSpeed)
+          ? 0
+          : ((p.deniveleTroncon > 0) ? (p.deniveleTroncon / 300) * 60 : 0);
         p.tempsTronconMin = Math.round(tempsMarcheMin + tempsDPlusMin);
 
         // L'heure d'arrivée est l'heure de départ de l'étape précédente + le temps de marche
@@ -965,6 +997,10 @@ class FfrRoadmapManager {
             <input id="ffr-input-ref-speed" type="number" step="0.1" value="${this.refSpeed}" class="bg-transparent text-white font-bold text-xs focus:outline-none w-12 cursor-pointer text-center" />
             <span class="text-slate-500 text-[10px]">km/h</span>
           </div>
+
+          <button id="btn-ffr-slope-speeds" type="button" class="px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border ${this.useSlopeSpeedModel ? 'bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400 shadow-sm' : 'bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700'}" title="Appliquer vos vitesses moyennes selon la pente (0-5%: 4.14 | 5-10%: 3.99 | 10-15%: 3.55 | 15-20%: 3.03 | >20%: 2.39 ; descente 0/-5%: 4.42 | -5/-10%: 4.45 | -10/-15%: 3.96 | -15/-20%: 3.40 | <-20%: 2.59 km/h)">
+            <span>📊</span> <span>Vitesses pente</span>
+          </button>
 
           <!-- Bouton pour revenir caler sur la carte -->
           <button id="btn-ffr-re-calibrate" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-sky-300 border border-slate-700 text-xs font-bold flex items-center gap-1.5 transition cursor-pointer" title="Revenir ajuster les points d'arrêt sur la carte pleine page">
@@ -1325,13 +1361,43 @@ class FfrRoadmapManager {
     this.modalEl.querySelector('#ffr-input-ref-speed')?.addEventListener('change', (e) => {
       const v = parseFloat(e.target.value);
       if (!isNaN(v) && v > 0) {
+        this.useSlopeSpeedModel = false;
         this.refSpeed = v;
         this.points.forEach((p, idx) => {
-          if (idx > 0) p.vitesse = v;
+          if (idx > 0) {
+            p.vitesse = v;
+            p.manualSpeed = true;
+          }
         });
+        const btnSlope = this.modalEl.querySelector('#btn-ffr-slope-speeds');
+        if (btnSlope) {
+          btnSlope.className = 'px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border bg-slate-800 hover:bg-slate-700 text-slate-300 border-slate-700';
+        }
         this.recalculateTimes();
         this.refreshTableAndProfile();
       }
+    });
+
+    this.modalEl.querySelector('#btn-ffr-slope-speeds')?.addEventListener('click', () => {
+      this.useSlopeSpeedModel = true;
+      this.points.forEach((p, idx) => {
+        if (idx > 0) {
+          p.manualSpeed = false;
+          p.vitesse = this.getSpeedForSlope(p.pentePct);
+        }
+      });
+      this.calibratedPoints.forEach((cp, idx) => {
+        if (idx > 0) {
+          cp.manualSpeed = false;
+          if (this.points[idx]) cp.vitesse = this.points[idx].vitesse;
+        }
+      });
+      const btnSlope = this.modalEl.querySelector('#btn-ffr-slope-speeds');
+      if (btnSlope) {
+        btnSlope.className = 'px-2.5 py-1 rounded-xl text-xs font-bold flex items-center gap-1.5 transition cursor-pointer border bg-emerald-600/90 hover:bg-emerald-500 text-white border-emerald-400 shadow-sm';
+      }
+      this.recalculateTimes();
+      this.refreshTableAndProfile();
     });
 
     this.modalEl.querySelectorAll('.ffr-edit-name').forEach(inp => {
@@ -1359,7 +1425,11 @@ class FfrRoadmapManager {
         const v = parseFloat(inp.value);
         if (this.points[idx] && !isNaN(v) && v > 0) {
           this.points[idx].vitesse = v;
-          if (this.calibratedPoints[idx]) this.calibratedPoints[idx].vitesse = v;
+          this.points[idx].manualSpeed = true;
+          if (this.calibratedPoints[idx]) {
+            this.calibratedPoints[idx].vitesse = v;
+            this.calibratedPoints[idx].manualSpeed = true;
+          }
           this.recalculateTimes();
           this.refreshTableAndProfile();
         }
