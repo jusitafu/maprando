@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.36';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.37';
   window.MAPRANDO_CURRENT_DATE = '10/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.37',
+      date: '10/12/2026',
+      builds: 'v287',
+      title: 'Séparateur vertical coulissant entre la Carte et le Tableau (Vue Mixte)',
+      details: 'Ajout d\'une barre de séparation verticale redimensionnable entre la carte et le tableau des randonnées dans RandoFinder (#randonner) : glisser-déposer fluide de 20 % à 80 %, double-clic pour réinitialiser 50/50 et mémorisation automatique.'
+    },
     {
       version: 'α3.36',
       date: '10/12/2026',

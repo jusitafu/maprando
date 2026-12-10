@@ -255,6 +255,9 @@ class AppController {
       });
     });
 
+    // Séparateur vertical coulissant entre Carte et Tableau (vue Mixte)
+    this.initSplitResizer();
+
     // Distance Radius Slider with immediate map adaptation and Mouse Wheel support
     const radiusSlider = document.getElementById('radius-slider');
     const radiusContainer = document.getElementById('radius-container');
@@ -974,19 +977,36 @@ class AppController {
       activeBtn.classList.add('bg-emerald-600', 'text-white');
     }
 
+    const resizer = document.getElementById('explorer-split-resizer');
+
     if (mode === 'map') {
+      if (resizer) resizer.style.display = 'none';
       if (mapCol) {
         mapCol.classList.remove('hidden', 'lg:w-1/2');
         mapCol.classList.add('w-full', 'h-full');
+        mapCol.style.flex = '';
+        mapCol.style.width = '';
       }
-      if (tableCol) tableCol.classList.add('hidden');
+      if (tableCol) {
+        tableCol.classList.add('hidden');
+        tableCol.style.flex = '';
+        tableCol.style.width = '';
+      }
     } else if (mode === 'table') {
-      if (mapCol) mapCol.classList.add('hidden');
+      if (resizer) resizer.style.display = 'none';
+      if (mapCol) {
+        mapCol.classList.add('hidden');
+        mapCol.style.flex = '';
+        mapCol.style.width = '';
+      }
       if (tableCol) {
         tableCol.classList.remove('hidden', 'lg:w-1/2');
         tableCol.classList.add('w-full', 'h-full');
+        tableCol.style.flex = '';
+        tableCol.style.width = '';
       }
     } else {
+      if (resizer) resizer.style.display = '';
       if (mapCol) {
         mapCol.classList.remove('hidden', 'w-full');
         mapCol.classList.add('lg:w-1/2');
@@ -995,6 +1015,8 @@ class AppController {
         tableCol.classList.remove('hidden', 'w-full');
         tableCol.classList.add('lg:w-1/2');
       }
+      this.initSplitResizer();
+      this.applySplitRatio(this.getSavedSplitRatio());
     }
 
     setTimeout(() => {
@@ -1002,6 +1024,108 @@ class AppController {
         window.MapManagerInstance.map.invalidateSize();
       }
     }, 150);
+  }
+
+  getSavedSplitRatio() {
+    const raw = parseFloat(localStorage.getItem('rf_explorer_split_pct'));
+    if (isNaN(raw)) return 50;
+    return Math.min(80, Math.max(20, raw));
+  }
+
+  applySplitRatio(pct) {
+    const mapCol = document.getElementById('map-column');
+    const tableCol = document.getElementById('table-column');
+    if (!mapCol || !tableCol) return;
+
+    if (window.innerWidth < 1024 || this.currentViewMode === 'map' || this.currentViewMode === 'table') {
+      mapCol.style.flex = '';
+      mapCol.style.width = '';
+      tableCol.style.flex = '';
+      tableCol.style.width = '';
+      return;
+    }
+
+    const clamped = Math.min(80, Math.max(20, Number(pct) || 50));
+    mapCol.style.flex = '0 0 auto';
+    mapCol.style.width = `calc(${clamped.toFixed(2)}% - 4px)`;
+    tableCol.style.flex = '1 1 0%';
+    tableCol.style.width = '';
+  }
+
+  initSplitResizer() {
+    const resizer = document.getElementById('explorer-split-resizer');
+    const container = document.getElementById('explorer-split-container');
+    if (!resizer || !container) return;
+
+    if (resizer.dataset.bound === '1') {
+      this.applySplitRatio(this.getSavedSplitRatio());
+      return;
+    }
+    resizer.dataset.bound = '1';
+
+    let isDragging = false;
+    let currentPct = this.getSavedSplitRatio();
+    let rafPending = false;
+
+    const refreshMap = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        if (window.MapManagerInstance && window.MapManagerInstance.map) {
+          window.MapManagerInstance.map.invalidateSize({ pan: false });
+        }
+      });
+    };
+
+    resizer.addEventListener('pointerdown', (e) => {
+      if (window.innerWidth < 1024) return;
+      e.preventDefault();
+      isDragging = true;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      resizer.classList.add('bg-emerald-500');
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const rect = container.getBoundingClientRect();
+      if (!rect.width) return;
+      const rawPct = ((e.clientX - rect.left) / rect.width) * 100;
+      currentPct = Math.min(80, Math.max(20, rawPct));
+      this.applySplitRatio(currentPct);
+      refreshMap();
+    });
+
+    const endDrag = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      resizer.classList.remove('bg-emerald-500');
+      localStorage.setItem('rf_explorer_split_pct', currentPct.toFixed(2));
+      if (window.MapManagerInstance && window.MapManagerInstance.map) {
+        window.MapManagerInstance.map.invalidateSize();
+      }
+    };
+
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
+    resizer.addEventListener('dblclick', () => {
+      currentPct = 50;
+      localStorage.setItem('rf_explorer_split_pct', '50');
+      this.applySplitRatio(50);
+      if (window.MapManagerInstance && window.MapManagerInstance.map) {
+        window.MapManagerInstance.map.invalidateSize();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      this.applySplitRatio(this.getSavedSplitRatio());
+    });
+
+    this.applySplitRatio(currentPct);
   }
 
   applyFiltersAndRender(autoZoomSearchResults = false) {
@@ -4199,19 +4323,36 @@ class AppController {
       activeBtn.classList.add('bg-emerald-600', 'text-white');
     }
 
+    const resizer = document.getElementById('explorer-split-resizer');
+
     if (mode === 'map') {
+      if (resizer) resizer.style.display = 'none';
       if (mapCol) {
         mapCol.classList.remove('hidden', 'lg:w-1/2');
         mapCol.classList.add('w-full', 'h-full');
+        mapCol.style.flex = '';
+        mapCol.style.width = '';
       }
-      if (tableCol) tableCol.classList.add('hidden');
+      if (tableCol) {
+        tableCol.classList.add('hidden');
+        tableCol.style.flex = '';
+        tableCol.style.width = '';
+      }
     } else if (mode === 'table') {
-      if (mapCol) mapCol.classList.add('hidden');
+      if (resizer) resizer.style.display = 'none';
+      if (mapCol) {
+        mapCol.classList.add('hidden');
+        mapCol.style.flex = '';
+        mapCol.style.width = '';
+      }
       if (tableCol) {
         tableCol.classList.remove('hidden', 'lg:w-1/2');
         tableCol.classList.add('w-full', 'h-full');
+        tableCol.style.flex = '';
+        tableCol.style.width = '';
       }
     } else {
+      if (resizer) resizer.style.display = '';
       if (mapCol) {
         mapCol.classList.remove('hidden', 'w-full');
         mapCol.classList.add('lg:w-1/2');
@@ -4220,6 +4361,8 @@ class AppController {
         tableCol.classList.remove('hidden', 'w-full');
         tableCol.classList.add('lg:w-1/2');
       }
+      this.initSplitResizer();
+      this.applySplitRatio(this.getSavedSplitRatio());
     }
 
     setTimeout(() => {
@@ -4227,6 +4370,108 @@ class AppController {
         window.MapManagerInstance.map.invalidateSize();
       }
     }, 150);
+  }
+
+  getSavedSplitRatio() {
+    const raw = parseFloat(localStorage.getItem('rf_explorer_split_pct'));
+    if (isNaN(raw)) return 50;
+    return Math.min(80, Math.max(20, raw));
+  }
+
+  applySplitRatio(pct) {
+    const mapCol = document.getElementById('map-column');
+    const tableCol = document.getElementById('table-column');
+    if (!mapCol || !tableCol) return;
+
+    if (window.innerWidth < 1024 || this.currentViewMode === 'map' || this.currentViewMode === 'table') {
+      mapCol.style.flex = '';
+      mapCol.style.width = '';
+      tableCol.style.flex = '';
+      tableCol.style.width = '';
+      return;
+    }
+
+    const clamped = Math.min(80, Math.max(20, Number(pct) || 50));
+    mapCol.style.flex = '0 0 auto';
+    mapCol.style.width = `calc(${clamped.toFixed(2)}% - 4px)`;
+    tableCol.style.flex = '1 1 0%';
+    tableCol.style.width = '';
+  }
+
+  initSplitResizer() {
+    const resizer = document.getElementById('explorer-split-resizer');
+    const container = document.getElementById('explorer-split-container');
+    if (!resizer || !container) return;
+
+    if (resizer.dataset.bound === '1') {
+      this.applySplitRatio(this.getSavedSplitRatio());
+      return;
+    }
+    resizer.dataset.bound = '1';
+
+    let isDragging = false;
+    let currentPct = this.getSavedSplitRatio();
+    let rafPending = false;
+
+    const refreshMap = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        if (window.MapManagerInstance && window.MapManagerInstance.map) {
+          window.MapManagerInstance.map.invalidateSize({ pan: false });
+        }
+      });
+    };
+
+    resizer.addEventListener('pointerdown', (e) => {
+      if (window.innerWidth < 1024) return;
+      e.preventDefault();
+      isDragging = true;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      resizer.classList.add('bg-emerald-500');
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const rect = container.getBoundingClientRect();
+      if (!rect.width) return;
+      const rawPct = ((e.clientX - rect.left) / rect.width) * 100;
+      currentPct = Math.min(80, Math.max(20, rawPct));
+      this.applySplitRatio(currentPct);
+      refreshMap();
+    });
+
+    const endDrag = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      resizer.classList.remove('bg-emerald-500');
+      localStorage.setItem('rf_explorer_split_pct', currentPct.toFixed(2));
+      if (window.MapManagerInstance && window.MapManagerInstance.map) {
+        window.MapManagerInstance.map.invalidateSize();
+      }
+    };
+
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
+    resizer.addEventListener('dblclick', () => {
+      currentPct = 50;
+      localStorage.setItem('rf_explorer_split_pct', '50');
+      this.applySplitRatio(50);
+      if (window.MapManagerInstance && window.MapManagerInstance.map) {
+        window.MapManagerInstance.map.invalidateSize();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      this.applySplitRatio(this.getSavedSplitRatio());
+    });
+
+    this.applySplitRatio(currentPct);
   }
 
   applyFiltersAndRender(autoZoomSearchResults = false) {
@@ -7424,19 +7669,36 @@ class AppController {
       activeBtn.classList.add('bg-emerald-600', 'text-white');
     }
 
+    const resizer = document.getElementById('explorer-split-resizer');
+
     if (mode === 'map') {
+      if (resizer) resizer.style.display = 'none';
       if (mapCol) {
         mapCol.classList.remove('hidden', 'lg:w-1/2');
         mapCol.classList.add('w-full', 'h-full');
+        mapCol.style.flex = '';
+        mapCol.style.width = '';
       }
-      if (tableCol) tableCol.classList.add('hidden');
+      if (tableCol) {
+        tableCol.classList.add('hidden');
+        tableCol.style.flex = '';
+        tableCol.style.width = '';
+      }
     } else if (mode === 'table') {
-      if (mapCol) mapCol.classList.add('hidden');
+      if (resizer) resizer.style.display = 'none';
+      if (mapCol) {
+        mapCol.classList.add('hidden');
+        mapCol.style.flex = '';
+        mapCol.style.width = '';
+      }
       if (tableCol) {
         tableCol.classList.remove('hidden', 'lg:w-1/2');
         tableCol.classList.add('w-full', 'h-full');
+        tableCol.style.flex = '';
+        tableCol.style.width = '';
       }
     } else {
+      if (resizer) resizer.style.display = '';
       if (mapCol) {
         mapCol.classList.remove('hidden', 'w-full');
         mapCol.classList.add('lg:w-1/2');
@@ -7445,6 +7707,8 @@ class AppController {
         tableCol.classList.remove('hidden', 'w-full');
         tableCol.classList.add('lg:w-1/2');
       }
+      this.initSplitResizer();
+      this.applySplitRatio(this.getSavedSplitRatio());
     }
 
     setTimeout(() => {
@@ -7452,6 +7716,108 @@ class AppController {
         window.MapManagerInstance.map.invalidateSize();
       }
     }, 150);
+  }
+
+  getSavedSplitRatio() {
+    const raw = parseFloat(localStorage.getItem('rf_explorer_split_pct'));
+    if (isNaN(raw)) return 50;
+    return Math.min(80, Math.max(20, raw));
+  }
+
+  applySplitRatio(pct) {
+    const mapCol = document.getElementById('map-column');
+    const tableCol = document.getElementById('table-column');
+    if (!mapCol || !tableCol) return;
+
+    if (window.innerWidth < 1024 || this.currentViewMode === 'map' || this.currentViewMode === 'table') {
+      mapCol.style.flex = '';
+      mapCol.style.width = '';
+      tableCol.style.flex = '';
+      tableCol.style.width = '';
+      return;
+    }
+
+    const clamped = Math.min(80, Math.max(20, Number(pct) || 50));
+    mapCol.style.flex = '0 0 auto';
+    mapCol.style.width = `calc(${clamped.toFixed(2)}% - 4px)`;
+    tableCol.style.flex = '1 1 0%';
+    tableCol.style.width = '';
+  }
+
+  initSplitResizer() {
+    const resizer = document.getElementById('explorer-split-resizer');
+    const container = document.getElementById('explorer-split-container');
+    if (!resizer || !container) return;
+
+    if (resizer.dataset.bound === '1') {
+      this.applySplitRatio(this.getSavedSplitRatio());
+      return;
+    }
+    resizer.dataset.bound = '1';
+
+    let isDragging = false;
+    let currentPct = this.getSavedSplitRatio();
+    let rafPending = false;
+
+    const refreshMap = () => {
+      if (rafPending) return;
+      rafPending = true;
+      requestAnimationFrame(() => {
+        rafPending = false;
+        if (window.MapManagerInstance && window.MapManagerInstance.map) {
+          window.MapManagerInstance.map.invalidateSize({ pan: false });
+        }
+      });
+    };
+
+    resizer.addEventListener('pointerdown', (e) => {
+      if (window.innerWidth < 1024) return;
+      e.preventDefault();
+      isDragging = true;
+      document.body.style.cursor = 'col-resize';
+      document.body.style.userSelect = 'none';
+      resizer.classList.add('bg-emerald-500');
+    });
+
+    window.addEventListener('pointermove', (e) => {
+      if (!isDragging) return;
+      const rect = container.getBoundingClientRect();
+      if (!rect.width) return;
+      const rawPct = ((e.clientX - rect.left) / rect.width) * 100;
+      currentPct = Math.min(80, Math.max(20, rawPct));
+      this.applySplitRatio(currentPct);
+      refreshMap();
+    });
+
+    const endDrag = () => {
+      if (!isDragging) return;
+      isDragging = false;
+      document.body.style.cursor = '';
+      document.body.style.userSelect = '';
+      resizer.classList.remove('bg-emerald-500');
+      localStorage.setItem('rf_explorer_split_pct', currentPct.toFixed(2));
+      if (window.MapManagerInstance && window.MapManagerInstance.map) {
+        window.MapManagerInstance.map.invalidateSize();
+      }
+    };
+
+    window.addEventListener('pointerup', endDrag);
+    window.addEventListener('pointercancel', endDrag);
+
+    resizer.addEventListener('dblclick', () => {
+      currentPct = 50;
+      localStorage.setItem('rf_explorer_split_pct', '50');
+      this.applySplitRatio(50);
+      if (window.MapManagerInstance && window.MapManagerInstance.map) {
+        window.MapManagerInstance.map.invalidateSize();
+      }
+    });
+
+    window.addEventListener('resize', () => {
+      this.applySplitRatio(this.getSavedSplitRatio());
+    });
+
+    this.applySplitRatio(currentPct);
   }
 
   applyFiltersAndRender(autoZoomSearchResults = false) {
