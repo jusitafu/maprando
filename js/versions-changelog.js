@@ -3,10 +3,17 @@
  * JLDApps 2026 — Mis à jour systématiquement à chaque modification.
  */
 (function () {
-  window.MAPRANDO_CURRENT_VERSION = 'α3.35';
-  window.MAPRANDO_CURRENT_DATE = '07/12/2026';
+  window.MAPRANDO_CURRENT_VERSION = 'α3.36';
+  window.MAPRANDO_CURRENT_DATE = '10/12/2026';
 
   window.MAPRANDO_VERSION_HISTORY = [
+    {
+      version: 'α3.36',
+      date: '10/12/2026',
+      builds: 'v286',
+      title: 'Option « Faire ceci pour les suivants » sur les doublons lors du chargement GPX multiple',
+      details: 'Ajout d\'une case à cocher dans la fenêtre de doublon GPX permettant d\'appliquer automatiquement le choix (Ignorer, Remplacer l\'existante ou Ajouter quand même) à tous les fichiers suivants d\'un même lot.'
+    },
     {
       version: 'α3.35',
       date: '07/12/2026',

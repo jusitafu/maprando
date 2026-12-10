@@ -3233,7 +3233,7 @@ class AppController {
   /**
    * Affiche la fenêtre modale de détection de doublon et attend le choix de l'utilisateur
    */
-  askDuplicateDecision(newHike, existingHike, reason, fileName) {
+  askDuplicateDecision(newHike, existingHike, reason, fileName, remainingCount = 0) {
     return new Promise((resolve) => {
       const modal = document.getElementById('duplicate-hike-modal');
       if (!modal) {
@@ -3245,7 +3245,7 @@ class AppController {
           `Souhaitez-vous quand même l'ajouter ?\n` +
           `• [OK] = Ajouter quand même\n• [Annuler] = Ignorer le doublon`
         );
-        resolve(proceed ? 'add' : 'skip');
+        resolve({ choice: proceed ? 'add' : 'skip', applyToAll: false });
         return;
       }
 
@@ -3278,17 +3278,28 @@ class AppController {
       const newFileEl = document.getElementById('duplicate-new-file');
       if (newFileEl) newFileEl.textContent = fileName || '';
 
+      const applyAllRow = document.getElementById('duplicate-apply-all-row');
+      const applyAllCheckbox = document.getElementById('duplicate-apply-all-checkbox');
+      const remainingEl = document.getElementById('duplicate-remaining-count');
+      if (applyAllCheckbox) applyAllCheckbox.checked = false;
+      if (remainingEl) remainingEl.textContent = String(Math.max(0, remainingCount));
+      if (applyAllRow) {
+        if (remainingCount > 0) applyAllRow.classList.remove('hidden');
+        else applyAllRow.classList.add('hidden');
+      }
+
       const btnSkip = document.getElementById('btn-duplicate-skip');
       const btnReplace = document.getElementById('btn-duplicate-replace');
       const btnAdd = document.getElementById('btn-duplicate-add');
 
       const cleanup = (choice) => {
+        const applyToAll = Boolean(applyAllCheckbox && applyAllCheckbox.checked);
         modal.classList.add('hidden');
         if (btnSkip) btnSkip.onclick = null;
         if (btnReplace) btnReplace.onclick = null;
         if (btnAdd) btnAdd.onclick = null;
         modal.onclick = null;
-        resolve(choice);
+        resolve({ choice, applyToAll });
       };
 
       if (btnSkip) btnSkip.onclick = () => cleanup('skip');
@@ -3334,8 +3345,10 @@ class AppController {
     const newHikes = [];
     const errors = [];
     let skippedCount = 0;
+    let batchDuplicateDecision = null;
 
-    for (const file of fileList) {
+    for (let fileIdx = 0; fileIdx < fileList.length; fileIdx++) {
+      const file = fileList[fileIdx];
       try {
         const text = await this.readFileAsText(file);
         const hike = GPXParser.parse(text, file.name);
@@ -3366,12 +3379,21 @@ class AppController {
         // Détection de randonnée ayant les mêmes caractéristiques
         const duplicateMatch = this.findSimilarHike(hike);
         if (duplicateMatch) {
-          const decision = await this.askDuplicateDecision(
-            hike, 
-            duplicateMatch.hike, 
-            duplicateMatch.reason, 
-            file.name
-          );
+          let decision = batchDuplicateDecision;
+          if (!decision) {
+            const remainingCount = fileList.length - 1 - fileIdx;
+            const res = await this.askDuplicateDecision(
+              hike,
+              duplicateMatch.hike,
+              duplicateMatch.reason,
+              file.name,
+              remainingCount
+            );
+            decision = res.choice;
+            if (res.applyToAll) {
+              batchDuplicateDecision = res.choice;
+            }
+          }
 
           if (decision === 'skip') {
             skippedCount++;
@@ -3529,11 +3551,12 @@ class AppController {
       // Détection de randonnée ayant les mêmes caractéristiques
       const duplicateMatch = this.findSimilarHike(hike);
       if (duplicateMatch) {
-        const decision = await this.askDuplicateDecision(
-          hike, 
-          duplicateMatch.hike, 
-          duplicateMatch.reason, 
-          'Trace GPX collée'
+        const { choice: decision } = await this.askDuplicateDecision(
+          hike,
+          duplicateMatch.hike,
+          duplicateMatch.reason,
+          'Trace GPX collée',
+          0
         );
 
         if (decision === 'skip') {
@@ -6435,7 +6458,7 @@ class AppController {
   /**
    * Affiche la fenêtre modale de détection de doublon et attend le choix de l'utilisateur
    */
-  askDuplicateDecision(newHike, existingHike, reason, fileName) {
+  askDuplicateDecision(newHike, existingHike, reason, fileName, remainingCount = 0) {
     return new Promise((resolve) => {
       const modal = document.getElementById('duplicate-hike-modal');
       if (!modal) {
@@ -6447,7 +6470,7 @@ class AppController {
           `Souhaitez-vous quand même l'ajouter ?\n` +
           `• [OK] = Ajouter quand même\n• [Annuler] = Ignorer le doublon`
         );
-        resolve(proceed ? 'add' : 'skip');
+        resolve({ choice: proceed ? 'add' : 'skip', applyToAll: false });
         return;
       }
 
@@ -6480,17 +6503,28 @@ class AppController {
       const newFileEl = document.getElementById('duplicate-new-file');
       if (newFileEl) newFileEl.textContent = fileName || '';
 
+      const applyAllRow = document.getElementById('duplicate-apply-all-row');
+      const applyAllCheckbox = document.getElementById('duplicate-apply-all-checkbox');
+      const remainingEl = document.getElementById('duplicate-remaining-count');
+      if (applyAllCheckbox) applyAllCheckbox.checked = false;
+      if (remainingEl) remainingEl.textContent = String(Math.max(0, remainingCount));
+      if (applyAllRow) {
+        if (remainingCount > 0) applyAllRow.classList.remove('hidden');
+        else applyAllRow.classList.add('hidden');
+      }
+
       const btnSkip = document.getElementById('btn-duplicate-skip');
       const btnReplace = document.getElementById('btn-duplicate-replace');
       const btnAdd = document.getElementById('btn-duplicate-add');
 
       const cleanup = (choice) => {
+        const applyToAll = Boolean(applyAllCheckbox && applyAllCheckbox.checked);
         modal.classList.add('hidden');
         if (btnSkip) btnSkip.onclick = null;
         if (btnReplace) btnReplace.onclick = null;
         if (btnAdd) btnAdd.onclick = null;
         modal.onclick = null;
-        resolve(choice);
+        resolve({ choice, applyToAll });
       };
 
       if (btnSkip) btnSkip.onclick = () => cleanup('skip');
@@ -6536,8 +6570,10 @@ class AppController {
     const newHikes = [];
     const errors = [];
     let skippedCount = 0;
+    let batchDuplicateDecision = null;
 
-    for (const file of fileList) {
+    for (let fileIdx = 0; fileIdx < fileList.length; fileIdx++) {
+      const file = fileList[fileIdx];
       try {
         const text = await this.readFileAsText(file);
         const hike = GPXParser.parse(text, file.name);
@@ -6568,12 +6604,21 @@ class AppController {
         // Détection de randonnée ayant les mêmes caractéristiques
         const duplicateMatch = this.findSimilarHike(hike);
         if (duplicateMatch) {
-          const decision = await this.askDuplicateDecision(
-            hike, 
-            duplicateMatch.hike, 
-            duplicateMatch.reason, 
-            file.name
-          );
+          let decision = batchDuplicateDecision;
+          if (!decision) {
+            const remainingCount = fileList.length - 1 - fileIdx;
+            const res = await this.askDuplicateDecision(
+              hike,
+              duplicateMatch.hike,
+              duplicateMatch.reason,
+              file.name,
+              remainingCount
+            );
+            decision = res.choice;
+            if (res.applyToAll) {
+              batchDuplicateDecision = res.choice;
+            }
+          }
 
           if (decision === 'skip') {
             skippedCount++;
@@ -6731,11 +6776,12 @@ class AppController {
       // Détection de randonnée ayant les mêmes caractéristiques
       const duplicateMatch = this.findSimilarHike(hike);
       if (duplicateMatch) {
-        const decision = await this.askDuplicateDecision(
-          hike, 
-          duplicateMatch.hike, 
-          duplicateMatch.reason, 
-          'Trace GPX collée'
+        const { choice: decision } = await this.askDuplicateDecision(
+          hike,
+          duplicateMatch.hike,
+          duplicateMatch.reason,
+          'Trace GPX collée',
+          0
         );
 
         if (decision === 'skip') {
@@ -9637,7 +9683,7 @@ class AppController {
   /**
    * Affiche la fenêtre modale de détection de doublon et attend le choix de l'utilisateur
    */
-  askDuplicateDecision(newHike, existingHike, reason, fileName) {
+  askDuplicateDecision(newHike, existingHike, reason, fileName, remainingCount = 0) {
     return new Promise((resolve) => {
       const modal = document.getElementById('duplicate-hike-modal');
       if (!modal) {
@@ -9649,7 +9695,7 @@ class AppController {
           `Souhaitez-vous quand même l'ajouter ?\n` +
           `• [OK] = Ajouter quand même\n• [Annuler] = Ignorer le doublon`
         );
-        resolve(proceed ? 'add' : 'skip');
+        resolve({ choice: proceed ? 'add' : 'skip', applyToAll: false });
         return;
       }
 
@@ -9682,17 +9728,28 @@ class AppController {
       const newFileEl = document.getElementById('duplicate-new-file');
       if (newFileEl) newFileEl.textContent = fileName || '';
 
+      const applyAllRow = document.getElementById('duplicate-apply-all-row');
+      const applyAllCheckbox = document.getElementById('duplicate-apply-all-checkbox');
+      const remainingEl = document.getElementById('duplicate-remaining-count');
+      if (applyAllCheckbox) applyAllCheckbox.checked = false;
+      if (remainingEl) remainingEl.textContent = String(Math.max(0, remainingCount));
+      if (applyAllRow) {
+        if (remainingCount > 0) applyAllRow.classList.remove('hidden');
+        else applyAllRow.classList.add('hidden');
+      }
+
       const btnSkip = document.getElementById('btn-duplicate-skip');
       const btnReplace = document.getElementById('btn-duplicate-replace');
       const btnAdd = document.getElementById('btn-duplicate-add');
 
       const cleanup = (choice) => {
+        const applyToAll = Boolean(applyAllCheckbox && applyAllCheckbox.checked);
         modal.classList.add('hidden');
         if (btnSkip) btnSkip.onclick = null;
         if (btnReplace) btnReplace.onclick = null;
         if (btnAdd) btnAdd.onclick = null;
         modal.onclick = null;
-        resolve(choice);
+        resolve({ choice, applyToAll });
       };
 
       if (btnSkip) btnSkip.onclick = () => cleanup('skip');
@@ -9738,8 +9795,10 @@ class AppController {
     const newHikes = [];
     const errors = [];
     let skippedCount = 0;
+    let batchDuplicateDecision = null;
 
-    for (const file of fileList) {
+    for (let fileIdx = 0; fileIdx < fileList.length; fileIdx++) {
+      const file = fileList[fileIdx];
       try {
         const text = await this.readFileAsText(file);
         const hike = GPXParser.parse(text, file.name);
@@ -9770,12 +9829,21 @@ class AppController {
         // Détection de randonnée ayant les mêmes caractéristiques
         const duplicateMatch = this.findSimilarHike(hike);
         if (duplicateMatch) {
-          const decision = await this.askDuplicateDecision(
-            hike, 
-            duplicateMatch.hike, 
-            duplicateMatch.reason, 
-            file.name
-          );
+          let decision = batchDuplicateDecision;
+          if (!decision) {
+            const remainingCount = fileList.length - 1 - fileIdx;
+            const res = await this.askDuplicateDecision(
+              hike,
+              duplicateMatch.hike,
+              duplicateMatch.reason,
+              file.name,
+              remainingCount
+            );
+            decision = res.choice;
+            if (res.applyToAll) {
+              batchDuplicateDecision = res.choice;
+            }
+          }
 
           if (decision === 'skip') {
             skippedCount++;
@@ -9933,11 +10001,12 @@ class AppController {
       // Détection de randonnée ayant les mêmes caractéristiques
       const duplicateMatch = this.findSimilarHike(hike);
       if (duplicateMatch) {
-        const decision = await this.askDuplicateDecision(
-          hike, 
-          duplicateMatch.hike, 
-          duplicateMatch.reason, 
-          'Trace GPX collée'
+        const { choice: decision } = await this.askDuplicateDecision(
+          hike,
+          duplicateMatch.hike,
+          duplicateMatch.reason,
+          'Trace GPX collée',
+          0
         );
 
         if (decision === 'skip') {
